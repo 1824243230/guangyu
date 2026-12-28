@@ -417,11 +417,17 @@ fieldset[hidden] { display: none; }
 @media (max-width: 530px) {
   .hero {
     height: clamp(231px, 62vw, 280px);
-    background-image: linear-gradient(90deg,#fafcffeb 0%,#fbfdffc4 23%,#ffffff60 50%, transparent 65%),var(--hero);
+    background-image: none,var(--hero);
+    --veil: linear-gradient(90deg,#fafcffeb 0%,#fbfdffc4 23%,#ffffff60 50%, transparent 65%);
     background-position: center, 64.5% center;
   }
   [data-theme="dark"] .hero {
-    background-image: linear-gradient(90deg,#041335eb,#08174099 37%, transparent 67%),var(--hero);
+    --veil: linear-gradient(90deg,#041335eb,#08174099 37%, transparent 67%);
+  }
+  .hero:not(.custom-hero)::after {
+    content:''; position:absolute; inset:0; pointer-events:none; background:var(--veil);
+    -webkit-mask-image:linear-gradient(0deg,#0003,#000 17%,#000 84%,#0004);
+    mask-image:linear-gradient(0deg,#0003,#000 17%,#000 84%,#0004);
   }
   .hero-copy p { font-size: 13px; max-width: 12em; line-height: 1.6; text-wrap: balance; }
   .glints { width: .52em; left: 98%; }

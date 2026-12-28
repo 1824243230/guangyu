@@ -11,6 +11,68 @@ const executablePath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTAB
 const effects = await readFile(new URL('../web/effects.js', import.meta.url), 'utf8');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+test('cover clock follows display refresh, holds the tapped pose and limits jumps after a stall', async t => {
+  const browser = await puppeteer.launch({executablePath, args: ['--no-sandbox']});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<section class="hero"><canvas class="theme-effects" style="width:200px;height:90px"></canvas></section>');
+  await page.evaluate(() => {
+    const queue = new Map();
+    let id = 0;
+    window.requestAnimationFrame = cb => { queue.set(++id, cb); return id; };
+    window.cancelAnimationFrame = key => queue.delete(key);
+    window.waiting = () => queue.size === 1;
+    window.step = ms => {
+      const frames = [...queue.values()];
+      queue.clear();
+      frames.forEach(cb => cb(ms));
+    };
+    window.samples = [];
+    window.photoTiming = {duration:2.92, click:1.055};
+    window.heroPortrait = {summer:{
+      draw(ctx,time,age) { samples.push({time,age}); },
+      light:'#ffffff', reflection:'#ffeebb'
+    }};
+  });
+  await page.addScriptTag({content: effects});
+  for (const hz of [60, 90, 120, 10]) {
+    await page.evaluate(low => {
+      const prefs = document.documentElement.dataset;
+      Object.assign(prefs,{scene:'summer', motion:'off', power:low?'low':'normal'});
+      themeEffects.sync();
+      prefs.motion = 'on';
+      themeEffects.sync();
+      samples.length = 0;
+    },hz===10);
+    await page.waitForFunction(() => waiting(), {polling:20,timeout:4000});
+    const {idle,shot,stall} = await page.evaluate(hz => {
+      const screen = hz===10 ? 60 : hz;
+      // Quantized timestamps and a little callback jitter reproduce the
+      // sub-millisecond drift that used to drop every few display frames.
+      const stamp = i => Math.round(i*10000/screen)/10 + (i%2 ? .2 : 0);
+      for(let i=0; i<=screen; i++) step(stamp(i));
+      const idle=samples.splice(0);
+      document.querySelector('.hero-touch').click();
+      for(let i=0; i<=screen; i++) step(1300+stamp(i));
+      const shot=samples.splice(0);
+      step(2900);
+      return {idle,shot,stall:samples[0]};
+    },hz);
+    const resting = hz>60 ? hz/2 : hz;
+    assert.equal(idle.length, resting+1, 'idle at '+hz);
+    assert.equal(shot.length, hz+1, 'shutter at '+hz);
+    assert.equal(shot[0].age, 0);
+    assert.equal(shot[0].time, idle.at(-1).time);
+    for (const [frames,rate] of [[idle,resting],[shot,hz]]) {
+      for (let i=1;i<frames.length;i++) {
+        assert.ok(Math.abs(frames[i].time-frames[i-1].time-1/rate)<.0005, 'uneven spacing at '+hz);
+      }
+    }
+    const step=stall.time-shot.at(-1).time;
+    assert.ok(step>0 && step<=(hz===10 ? .151 : .034), 'stall at '+hz);
+  }
+});
+
 test('All cover effects animate, resize, pause, resume and release their buffers', async t => {
   const browser = await puppeteer.launch({executablePath, args: ['--no-sandbox']});
   t.after(() => browser.close());

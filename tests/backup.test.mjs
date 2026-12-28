@@ -292,8 +292,14 @@ test('restart after interrupted restore rolls back the auxiliary stores before n
       };
     });
   },marker);
+  // A successful rollback clears the marker and requests another reload.
+  // Wait for a document that *started* clean before reading the restored stores.
+  await page.evaluateOnNewDocument(key => {
+    window.pendingAtStart = localStorage.getItem(key) !== null;
+  }, marker);
   await page.reload();
-  await page.waitForFunction(key => window.backup && !localStorage.getItem(key),{},marker);
+  await page.waitForFunction(key => window.pendingAtStart === false && window.backup &&
+    !localStorage.getItem(key),{},marker);
   const result = await page.evaluate(async () => [await backup.ready,localStorage.getItem('gy:scene'),
     (await studioStore())[0].name,(await library.load()).length,(await library.trash()).length]);
   assert.deepEqual(result,[true,'"film"','初始',2,1]);

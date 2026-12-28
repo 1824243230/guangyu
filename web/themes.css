@@ -60,6 +60,9 @@
 [data-scene="summer"] .glints path:first-child, [data-scene="sakura"] .glints path:first-child { fill: #ffbd24; }
 .hero { position: relative; isolation: isolate; }
 .theme-effects { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.hero-touch { position: absolute; border-radius: 30px; outline-offset: -4px; }
+.hero-touch:active { transform: none; }
+.hero-copy { z-index: 1; }
 .hero-actions {
   display: flex; align-items: stretch; gap: 14px;
   margin-top: clamp(20px,1.85vw,38px);
@@ -107,7 +110,24 @@
   .scene-grid span { flex-direction: column; align-items: flex-start; font-size: 14px; padding: 8px 11px; }
   .scene-grid img { aspect-ratio: 1.6; }
   .scene-grid b { padding: 2px; top: 6px; right: 6px; }
-  [data-scene="sakura"] .hero { background-image: linear-gradient(90deg,#fff6faee,#fff3f996 33%, transparent 63%),var(--hero); }
+  [data-scene="sakura"] .hero { --veil: linear-gradient(90deg,#fff6faee,#fff3f996 33%, transparent 63%); }
+}
+/* Leave room for the far elbow beside the contact card on narrow screens. */
+@media (max-width: 400px) {
+  .hero-actions { gap: 7px; }
+  .hero-actions .explore { padding-inline: 13px; gap: 7px; }
+}
+@media (max-width: 355px) {
+  .hero { background-position: center, 62% center; }
+  .hero-actions .explore svg { display: none; }
+}
+@media (max-width: 530px) {
+  [data-scene="neon"] .hero { background-position: center, 59.5% center; }
+  [data-scene="maple"] .hero { background-position: center, 62% center; }
+}
+@media (max-width: 355px) {
+  [data-scene="neon"] .hero { background-position: center, 53% center; }
+  [data-scene="maple"] .hero { background-position: center, 58% center; }
 }
 @media (max-height: 500px) and (min-width: 540px) {
   .hero-actions { margin-top: 14px; }

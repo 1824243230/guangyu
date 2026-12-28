@@ -1,12 +1,14 @@
-# 光屿 1.4.0 · 离线摄影作品集与漫展工作台
+# 光屿 1.4.7 · 离线摄影作品集与漫展工作台
 
-[安装包](dist/Guangyu.apk) · [八主题动态演示](dist/preview/themes.mp4) · [手机作品集](dist/preview/phone-portfolio.png) · [平板展示](dist/preview/tablet-exhibit.png) · [拍摄工作台](dist/preview/phone-jobs.png)
+[安装包](dist/Guangyu.apk) · [八套主题肩臂对比](dist/preview/shoulders.jpg) · [新旧动作对比](dist/preview/themes-compare.mp4) · [半身举机动作](dist/preview/themes-detail.mp4) · [手机动效](dist/preview/themes-phone.mp4) · [平板动效](dist/preview/themes.mp4) · [手机作品集](dist/preview/phone-portfolio.png) · [平板展示](dist/preview/tablet-exhibit.png) · [拍摄工作台](dist/preview/phone-jobs.png)
 
 光屿面向 Android 手机和平板。界面参考 [WaltYoung 摄影](https://waltyoung.github.io/photography/) 的大图首页、分类、相册、标签和搜索。手机竖屏用双列照片和底部导航，平板横屏用四列相册和顶部导航。
 
+后续规划见[联网功能提案](docs/online-features.md)。当前 1.4.7 仍为离线版本。
+
 ## 从上一版升级
 
-已安装本项目 1.0.0、1.1.0 或 1.1.1 的设备可以直接打开新 APK 覆盖安装。**请勿先卸载旧版**，卸载会清除本地照片副本、收藏和名片。1.4 沿用原包名、签名与应用域名，在原有相册数据库中增加回收站。旧相册默认仅本人查看。
+已安装本项目 1.0.0、1.1.0、1.1.1、1.4.0、1.4.1、1.4.2、1.4.3、1.4.4、1.4.5 或 1.4.6 的设备可以直接打开新 APK 覆盖安装。**请勿先卸载旧版**，卸载会清除本地照片副本、收藏和名片。1.4.7 沿用原包名、签名与应用域名，保留设备上的相册和主题设置。
 
 ## 漫展现场怎么用
 
@@ -39,18 +41,24 @@
 
 点击右上角的调色盘，或从头像页打开「主题」。选中的主题会保存在设备上，并同步到摄影师名片。
 
+八套主题均采用从头部到腰部的半身构图。待机时，相机与胸前留有空隙，可以看清远侧上臂。举机时，袖子从肩线自然弯向肘部。短袖、浴衣和厚外套分别调整了肩部轮廓和袖口。关闭动效后，首页保留同样构图的静止画面。
+
+![夏日晴空的举机、取景、弯眼笑和眨眼动作](dist/preview/shutter.webp)
+
+开启「首页动态特效」后，摄影师会转肩、侧头、眨眼，发丝、吊坠和飘带随风摆动。**轻点人物或相机**，她会先看向拍摄对象，身体微微下沉，双臂抬起时低头迎向取景器。握机的手将机身调平，托住镜头的手肘稍后收稳。按下快门的瞬间镜头闪光。她会先睁眼看向对方，再放下相机，弯眼笑起来。等动作结束后再轻点一次，她会歪头眨一只眼。八套主题均可离线互动，不会调用设备相机。
+
 | 主题 | 封面特效 | 手机预览 |
 |---|---|---|
-| 夏日晴空 | 海面反光和随风浮动的光点 | [查看](dist/preview/phone.png) |
-| 樱花物语 | 在风中翻转飘落的花瓣 | [查看](dist/preview/phone-sakura.png) |
-| 星海幻想 | 星轨、流星和闪烁的星光 | [查看](dist/preview/phone-galaxy.png) |
-| 花火夜祭 | 烟花升空绽放和灯火微光 | [查看](dist/preview/phone-night.png) |
-| 雪国初恋 | 飘雪和冰晶 | [查看](dist/preview/phone-snow.png) |
-| 京都秋绘 | 旋转的红枫叶 | [查看](dist/preview/phone-maple.png) |
-| 霓虹都市 | 斜雨和霓虹光点 | [查看](dist/preview/phone-neon.png) |
-| 旧日胶片 | 暖光和浮尘 | [查看](dist/preview/phone-film.png) |
+| 夏日晴空 | 海鸥掠过波光，衣领的飘带随风扬起 | [查看](dist/preview/phone.png) |
+| 樱花物语 | 蝴蝶穿过落樱，花簪上的坠饰轻摆 | [查看](dist/preview/phone-sakura.png) |
+| 星海幻想 | 流星划过星座，衣缘和星形徽章泛光 | [查看](dist/preview/phone-galaxy.png) |
+| 花火夜祭 | 烟花升空，灯笼和水面倒影明暗交替 | [查看](dist/preview/phone-night.png) |
+| 雪国初恋 | 雪晶飘落，远山积雪反光，围巾流苏轻扬 | [查看](dist/preview/phone-snow.png) |
+| 京都秋绘 | 枫叶翻转，暖光落在发饰和水面上 | [查看](dist/preview/phone-maple.png) |
+| 霓虹都市 | 雨滴落在栏杆上溅起，霓虹倒映在雨衣上 | [查看](dist/preview/phone-neon.png) |
+| 旧日胶片 | 站台吊灯微亮，浮尘穿过斜照的阳光 | [查看](dist/preview/phone-film.png) |
 
-点头像进入「首页背景」，可以选择本地照片，调整位置、亮度和模糊程度。使用自定义照片后，切换主题仍会改变配色与特效。点「恢复主题插画」并保存可切回内置封面。动效省电模式将封面渲染上限从每秒 24 帧降到 10 帧，同时降低渲染分辨率。
+点头像进入「首页背景」，可以选择本地照片，调整位置、亮度和模糊程度。自定义照片只叠加少量柔光，切换主题仍会改变配色。点「恢复主题插画」并保存可重新开启人物互动。普通模式下，轻点后的 2.92 秒内，人物动作随屏幕刷新绘制。内置主题在 60、90 和 120 Hz 屏幕上的待机目标分别为每秒 60、45 和 60 帧。实际帧率取决于设备和 WebView。自定义照片的背景特效以每秒 24 帧为目标。动效省电模式将上限固定为每秒 10 帧，同时减少粒子数量并降低渲染分辨率。
 
 「首页动态特效」开关可以单独控制。默认遵循系统的减少动画设置，支持手动更改。离开首页、封面滚出屏幕、打开弹窗或应用进入后台时会暂停动画。
 
@@ -75,7 +83,7 @@
 
 ## 构建与检查
 
-本次测试范围和设备限制见 [1.4.0 检查记录](docs/verification-1.4.md)。
+本次测试范围和设备限制见 [1.4.7 检查记录](docs/verification-1.4.md)。
 
 Android 工程使用原生 Java 和系统 WebView，静态资源打包在 APK 内。构建命令、签名备份和真机自测步骤见 [Android 说明](android/README.md)。不要分享 `.toolchain/signing/`。
 
@@ -95,7 +103,7 @@ node scripts/verify-portfolio.mjs
 
 界面回归测试使用本地资源模拟 Android WebView 的应用域名，拒绝外部请求。测试覆盖导航、主题、动效暂停、名片编辑、二维码回读、相机文件回传模拟、相册持久化和手势等。截图保存在 `dist/preview/`。浏览器测试无法验证设备的系统相机和原生文件选择器。
 
-若保留了 1.0 或 1.1 的安装包，运行 `node scripts/verify-upgrade.mjs 旧版APK路径` 可核对签名并在同一浏览器存储中切换两版 APK 的资源，检查数据保留、删除示例、重启和导出名片。安装支持 libx264 的 FFmpeg 后，可运行 `node scripts/motion-preview.mjs` 录制主题演示。
+若保留了旧版安装包，运行 `node scripts/verify-upgrade.mjs 旧版APK路径` 可核对签名并在同一浏览器存储中切换两版 APK 的资源，检查数据保留、删除示例、重启和导出名片。安装支持 libx264 的 FFmpeg 后，可运行 `node scripts/motion-preview.mjs` 录制平板演示，附加 `--phone` 录制手机演示。
 
 ## 素材
 

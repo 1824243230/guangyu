@@ -73,15 +73,16 @@
   // cover first. An empty list means deleted, independent of the visibility switch.
   let sampleOrder = read('sampleOrder', {});
   const themes = {
-    summer: { label: '夏日晴空', art: 'hero', effect: '海面波光', color: '#ffffff' },
-    sakura: { label: '樱花物语', art: 'sakura', effect: '落樱飞舞', color: '#fffafd' },
-    galaxy: { label: '星海幻想', art: 'galaxy', effect: '流星划过', color: '#10132a', dark: true },
-    festival: { label: '花火夜祭', art: 'night', effect: '烟花绽放', color: '#171527', dark: true },
-    snow: { label:'雪国初恋',art:'snow',effect:'雪花飘落',color:'#eef7ff' },
-    maple: { label:'京都秋绘',art:'maple',effect:'枫叶随风',color:'#fff6f1' },
-    neon: { label:'霓虹都市',art:'neon',effect:'夜雨霓虹',color:'#101328',dark:true },
-    film: { label:'旧日胶片',art:'film',effect:'暖光微尘',color:'#fff9ed' }
+    summer: { label: '夏日晴空', effect: '海面波光', color: '#ffffff' },
+    sakura: { label: '樱花物语', effect: '落樱飞舞', color: '#fffafd' },
+    galaxy: { label: '星海幻想', effect: '流星划过', color: '#10132a', dark: true },
+    festival: { label: '花火夜祭', effect: '烟花绽放', color: '#171527', dark: true },
+    snow: { label:'雪国初恋',effect:'雪花飘落',color:'#eef7ff' },
+    maple: { label:'京都秋绘',effect:'枫叶随风',color:'#fff6f1' },
+    neon: { label:'霓虹都市',effect:'夜雨霓虹',color:'#101328',dark:true },
+    film: { label:'旧日胶片',effect:'暖光微尘',color:'#fff9ed' }
   };
+  const themeArt = id => 'assets/posters/'+id+'.webp';
   const storedScene = read('scene', null);
   let scene = Object.hasOwnProperty.call(themes, storedScene) ? storedScene :
     (read('dark', false) ? 'festival' : 'summer');
@@ -188,7 +189,7 @@
   }
   function motionSwitch() {
     return `<button data-action="motion" role="switch" aria-checked="${motion}">
-      <span>首页动态特效<small>仅在封面可见时播放</small></span><i></i></button>`;
+      <span>首页动态特效<small>${wallpaper ? '仅在封面可见时播放' : '轻触摄影师，看她取景、拍照和微笑'}</small></span><i></i></button>`;
   }
   function chooseTheme() {
     sheet.classList.add('theme-picker');
@@ -196,7 +197,7 @@
       ${iconButton('close','close','关闭')}</div>
       <div class="scene-grid">${Object.entries(themes).map(([id,t]) =>
         `<button data-scene-choice="${id}" aria-pressed="${scene === id}">
-          <img src="assets/${t.art}.webp" alt="">
+          <img src="${themeArt(id)}" alt="">
           <span>${t.label}<small>${t.effect}</small></span>
           ${scene === id ? `<b>${icon('check',16)}</b>` : ''}
         </button>`).join('')}</div>
@@ -360,7 +361,7 @@
       return;
     }
     const safe=list.map(({id,thumb,width,height,title,caption})=>({id,thumb,width,height,title,caption}));
-    showcase.open({photos:safe,artist:profile.name,art:'assets/'+themes[scene].art+'.webp'});
+    showcase.open({photos:safe,artist:profile.name,art:themeArt(scene)});
   }
   function curationPage() {
     const selected=pickedPhotos();
@@ -456,7 +457,7 @@
     const img=$('.wall-preview img');
     function preview() {
       if (draft.src) applyArt(img,draft);
-      else {img.removeAttribute('style');img.src='assets/'+themes[scene].art+'.webp';}
+      else {img.removeAttribute('style');img.src=themeArt(scene);}
       $('.wall-sliders').hidden=!draft.src;
     }
     preview();
@@ -640,7 +641,7 @@
         <button data-action="card"><span>摄影师名片<small>${esc(photoCard.name() || '设置头像、联系方式和二维码')}</small></span>
           ${icon('qr',23)}</button>
         <button data-action="theme"><span>主题<small>${themes[scene].label}</small></span>
-          <img class="scene-sample" src="assets/${themes[scene].art}.webp" alt=""></button>
+          <img class="scene-sample" src="${themeArt(scene)}" alt=""></button>
         <button data-action="backdrop"><span>首页背景<small>${wallpaper?'自定义图片':'跟随主题'}</small></span>${icon('album',21)}</button>
         ${motionSwitch()}
         <button data-action="power" role="switch" aria-checked="${power}">
@@ -662,7 +663,7 @@
       </section>
       <div class="notice"><h3>关于光屿</h3>
         <p>导入的照片、相册和收藏仅存在本机。删除相册不会删除系统相册中的原件。卸载应用或清除应用数据会移除本地副本，请保留原片。</p>
-        <p>光屿 · 1.4.0</p></div></div>`;
+        <p>光屿 · 1.4.7</p></div></div>`;
   }
   function render() {
     header();
@@ -929,7 +930,7 @@
       switch (d.action) {
         case 'exhibit': return exhibit();
         case 'demo':
-          if (profile.samples) showcase.open({photos:photos(sampleAlbums()),artist:'光屿 · 示例',art:'assets/'+themes[scene].art+'.webp'});
+          if (profile.samples) showcase.open({photos:photos(sampleAlbums()),artist:'光屿 · 示例',art:themeArt(scene)});
           return;
         case 'power':
           power=!power;
@@ -1006,7 +1007,7 @@
       case 'motion': setMotion(!motion); break;
       case 'card':
         photoCard.open({
-          art: 'assets/' + themes[scene].art + '.webp', initialName: profile.name,
+          art: themeArt(scene), initialName: profile.name,
           onUpdate() { if (page.name === 'about' || page.name === 'home') render(); else header(); }
         });
         break;
