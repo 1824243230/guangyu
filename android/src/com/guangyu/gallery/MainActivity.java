@@ -1,0 +1,272 @@
+package com.guangyu.gallery;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.MediaStore;
+import android.view.View;
+import android.view.WindowInsets;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
+public final class MainActivity extends Activity {
+    private static final int OPEN_IMAGES = 1;
+    private static final int TAKE_PHOTO = 2;
+    private static final int OPEN_BACKUP = 5;
+    private static final String CAMERA_URI = "cameraUri";
+    private static final int CAMERA_GRANT = Intent.FLAG_GRANT_READ_URI_PERMISSION
+            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    private WebView gallery;
+    private CardExport cardExport;
+    private BackupExport backupExport;
+    private ValueCallback<Uri[]> imagePicker;
+    private Uri cameraUri;
+    private boolean savingPhoto;
+
+    @Override
+    @SuppressLint("SetJavaScriptEnabled")
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout root = new FrameLayout(this);
+        if (Build.VERSION.SDK_INT >= 30) {
+            // Also keep the search and import forms above the soft keyboard in split-screen.
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        } else if (Build.VERSION.SDK_INT == 26) {
+            View decor = getWindow().getDecorView();
+            decor.setSystemUiVisibility(decor.getSystemUiVisibility()
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+
+        gallery = new WebView(this);
+        gallery.setBackgroundColor(Color.WHITE);
+        WebSettings settings = gallery.getSettings();
+        if (Build.VERSION.SDK_INT >= 33) settings.setAlgorithmicDarkeningAllowed(false);
+        else if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+        boolean hasCamera = Build.VERSION.SDK_INT >= 29
+                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+        if (hasCamera) {
+            settings.setUserAgentString(settings.getUserAgentString() + " GuangyuCapture/1");
+            String saved = state == null ? null : state.getString(CAMERA_URI);
+            Uri active = saved == null ? null : Uri.parse(saved);
+            cameraUri = active;
+            Context app = getApplicationContext();
+            CameraStore.IO.execute(() -> CameraStore.recover(app, active));
+        }
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setDefaultTextEncodingName("UTF-8");
+        gallery.setWebViewClient(new LocalAssets(getAssets()));
+        cardExport = new CardExport(this, gallery, state);
+        gallery.addJavascriptInterface(cardExport, "GuangyuCard");
+        gallery.addJavascriptInterface(new DisplayMode(this), "GuangyuDisplay");
+        backupExport = new BackupExport(this, gallery);
+        gallery.addJavascriptInterface(backupExport, "GuangyuBackup");
+        gallery.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
+                                             FileChooserParams params) {
+                if (savingPhoto || cameraUri != null || imagePicker != null) {
+                    result.onReceiveValue(null);
+                    return true;
+                }
+                imagePicker = result;
+                if (hasCamera && params.isCaptureEnabled()) {
+                    launchCamera();
+                    return true;
+                }
+                boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                boolean backup = false;
+                for (String type : params.getAcceptTypes()) {
+                    if ("application/octet-stream".equals(type) || ".gybk".equals(type)) backup = true;
+                }
+                if (!launchPicker(Intent.ACTION_OPEN_DOCUMENT, multiple, backup)
+                        && !launchPicker(Intent.ACTION_GET_CONTENT, multiple, backup)) {
+                    finishPicker(null);
+                    Toast.makeText(MainActivity.this, "找不到可用的文件选择器", Toast.LENGTH_SHORT).show();
+                }
+                return true;
+            }
+        });
+        root.addView(gallery);
+        setContentView(root);
+        gallery.loadUrl(LocalAssets.HOME);
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+        }
+    }
+
+    private void launchCamera() {
+        try {
+            cameraUri = CameraProvider.create(this);
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+                    .putExtra(MediaStore.EXTRA_OUTPUT, cameraUri)
+                    .addFlags(CAMERA_GRANT);
+            intent.setClipData(ClipData.newRawUri("photo", cameraUri));
+            startActivityForResult(intent, TAKE_PHOTO);
+        } catch (IOException | RuntimeException e) {
+            finishCamera(false);
+            Toast.makeText(this, "无法启动系统相机，请检查设备存储和相机设置", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        cardExport.saveState(state);
+        if (cameraUri != null) state.putString(CAMERA_URI, cameraUri.toString());
+    }
+
+    private void finishCamera(boolean confirmed) {
+        Uri uri = cameraUri;
+        cameraUri = null;
+        if (uri == null) {
+            finishPicker(null);
+            return;
+        }
+        revokeUriPermission(uri, CAMERA_GRANT);
+        File photo = CameraProvider.file(this, uri);
+        if (!confirmed) {
+            CaptureDraft.discard(photo);
+            finishPicker(null);
+            return;
+        }
+        CaptureDraft.confirm(photo);
+        // The WebView's callback does not survive process death. Always save a confirmed photo.
+        savingPhoto = true;
+        Context app = getApplicationContext();
+        CameraStore.IO.execute(() -> {
+            Uri saved = CameraStore.save(app.getContentResolver(), photo, false);
+            runOnUiThread(() -> {
+                savingPhoto = false;
+                if (saved == null) {
+                    String reason = photo.exists() ? "原图已暂存，请检查存储空间并重新打开应用重试"
+                            : "相机没有返回有效照片";
+                    Toast.makeText(app, reason, Toast.LENGTH_LONG).show();
+                } else if (imagePicker == null) {
+                    Toast.makeText(app, "原图已保存到系统相册，可重新导入", Toast.LENGTH_LONG).show();
+                }
+                finishPicker(saved == null ? null : new Uri[]{saved});
+            });
+        });
+    }
+
+    private boolean launchPicker(String action, boolean multiple, boolean backup) {
+        Intent intent = new Intent(action)
+                .setType(backup ? "*/*" : "image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
+        try {
+            startActivityForResult(intent, backup ? OPEN_BACKUP : OPEN_IMAGES);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    private void finishPicker(Uri[] images) {
+        if (imagePicker != null) {
+            ValueCallback<Uri[]> callback = imagePicker;
+            imagePicker = null;
+            callback.onReceiveValue(images);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == CardExport.REQUEST) {
+            cardExport.onResult(result, data);
+            return;
+        }
+        if (code == BackupExport.REQUEST) {
+            backupExport.onResult(result, data);
+            return;
+        }
+        if (code == TAKE_PHOTO) {
+            finishCamera(result == RESULT_OK);
+            return;
+        }
+        if (code != OPEN_IMAGES && code != OPEN_BACKUP) return;
+        if (imagePicker == null) {
+            // The activity may have been recreated while the system picker was open.
+            // The original file input (album, avatar or QR) no longer exists.
+            if (result == RESULT_OK) {
+                Toast.makeText(this, "应用已重新打开，请重新选择文件", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        Set<Uri> selected = new LinkedHashSet<>();
+        if (result == RESULT_OK && data != null) {
+            ClipData items = data.getClipData();
+            if (items != null) {
+                for (int i = 0; i < items.getItemCount(); i++) {
+                    addImage(selected, items.getItemAt(i).getUri());
+                }
+            }
+            addImage(selected, data.getData());
+        }
+        if (result == RESULT_OK && selected.isEmpty()) {
+            Toast.makeText(this, "未收到可用的文件，请从本机重新选择", Toast.LENGTH_LONG).show();
+        }
+        finishPicker(selected.isEmpty() ? null : selected.toArray(new Uri[0]));
+    }
+
+    private static void addImage(Set<Uri> selected, Uri uri) {
+        if (uri == null || !"content".equals(uri.getScheme())) return;
+        String authority = uri.getAuthority();
+        if (authority != null && !authority.isEmpty()) selected.add(uri);
+    }
+
+    @Override
+    public void onBackPressed() {
+        gallery.evaluateJavascript(
+                "typeof window.handleAndroidBack === 'function' && window.handleAndroidBack()",
+                handled -> {
+                    if (!"true".equals(handled) && !isDestroyed()) finish();
+                });
+    }
+
+    @Override
+    protected void onDestroy() {
+        finishPicker(null);
+        gallery.removeJavascriptInterface("GuangyuCard");
+        gallery.removeJavascriptInterface("GuangyuDisplay");
+        gallery.removeJavascriptInterface("GuangyuBackup");
+        backupExport.destroy();
+        FrameLayout parent = (FrameLayout) gallery.getParent();
+        if (parent != null) parent.removeView(gallery);
+        gallery.destroy();
+        super.onDestroy();
+    }
+}

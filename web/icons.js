@@ -1,0 +1,35 @@
+// Small, rounded line icons shared by navigation, album controls and forms.
+(() => {
+  const paths = {
+    studio:'<rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 2.5 2.5 5-5"/>',
+    shine:'<path d="M11 3Q10 11 3 12q7 1 8 9 1-8 8-9-7-1-8-9ZM19 2v6m-3-3h6"/>',
+    screen:'<rect x="2" y="3" width="20" height="15" rx="3"/><path d="m10 7 5 3.5-5 3.5V7ZM12 18v3m-5 0h10"/>',
+    lock:'<rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 4v3"/>',
+    history:'<path d="M3 4v6h6M3 10a9 9 0 1 1 2 8m7-11v6l3 1"/>',
+    drag:'<path stroke-width="3" d="M9 5v.1m6-.1v.1M9 12v.1m6-.1v.1M9 19v.1m6-.1v.1"/>',
+    split:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 2v20M3 15l4-4 5 5m2-3 3-3 4 4"/>',
+    camera:'<path d="M4 6.5h3.5l2-3h5l2 3H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4.3"/>',
+    home: '<path d="M3 10 12 2.5 21 10v9a2 2 0 0 1-2 2h-4v-6a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v6H5a2 2 0 0 1-2-2Z"/>',
+    album: '<rect x="2.5" y="5.5" width="19" height="16" rx="3"/><path d="M6 2h12M3 18l4-4a2.5 2.5 0 0 1 3.5 0l1.5 1.5 3.7-3.7a2 2 0 0 1 2.8 0l3 3"/><circle cx="8" cy="10.5" r="1" fill="currentColor"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.7"/>',
+    tag: '<path d="M4 3h8l9 9a1.7 1.7 0 0 1 0 2.4L14.4 21a1.7 1.7 0 0 1-2.4 0l-9-9V4a1 1 0 0 1 1-1Z"/><circle cx="8" cy="8" r="1.2"/>',
+    heart:'<path d="M12 21C5.8 16.6 2 13 2 8.7a5.4 5.4 0 0 1 10-3 5.4 5.4 0 0 1 10 3C22 13 18.2 16.6 12 21Z"/>',
+    search:'<circle cx="10.8" cy="10.7" r="7.65"/><path d="m16.5 16.5 5 5"/>',
+    palette:'<path d="M12 2.3a9.7 9.7 0 1 0 0 19.4c3.5 0 2-3.1 1-4.1-1.3-1.5-.1-3.9 2.1-3.9h2.2c6.6 0 5.6-11.4-5.3-11.4Z"/><g fill="currentColor" stroke="none"><circle cx="6.7" cy="12.6" r="1.35"/><circle cx="8.6" cy="8" r="1.35"/><circle cx="13.1" cy="6.5" r="1.35"/><circle cx="17.4" cy="9.1" r="1.35"/></g>',
+    qr:'<rect x="3" y="3" width="6.4" height="6.4" rx="1"/><rect x="14.6" y="3" width="6.4" height="6.4" rx="1"/><rect x="3" y="14.6" width="6.4" height="6.4" rx="1"/><path d="M14.6 17.3v-2.7h2.7M21 14.6v.2M14.6 21h.1M18 18.2h3V21h-3"/>',
+    download:'<path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 3v12m-5-5 5 5 5-5"/>',
+    check:'<path d="m4 12 5.5 5.5L20 6.5"/>',
+    card:'<rect x="2" y="4" width="20" height="16" rx="3"/><circle cx="8" cy="10" r="2"/><path d="M5 16q.6-2 3-2t3 2m3-7h4m-4 5h3"/>',
+    add:'<path d="M12 4v16M4 12h16"/>',
+    close:'<path d="m6 6 12 12M6 18 18 6"/>',
+    right:'<path d="m9 5 7 7-7 7"/>',
+    arrow:'<path d="M3.5 12H21m-7-7 7 7-7 7"/>',
+    back:'<path d="M20 12H4m7-7-7 7 7 7"/>',
+    stack:'<rect x="6.8" y="3" width="14.2" height="14.2" rx="2.6"/><path d="M3 7v11.6A2.4 2.4 0 0 0 5.4 21H17"/>',
+    upload:'<path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4M12 16V3M6 9l6-6 6 6"/>',
+    edit:'<path d="m16 4 4 4M3 21l5-1L21 7c1.8-2-2-6-4-4L4 16l-1 5Z"/>',
+    trash:'<path d="M3.5 6h17M9 6V3h6v3M6 6l1 15h10l1-15m-8 4v7m4-7v7"/>',
+    sort:'<path d="M8 4v16m-4-4 4 4 4-4m4 4V4m-4 4 4-4 4 4"/>',
+  };
+  window.icon = (name, size = 22) => `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+})();

@@ -1,0 +1,257 @@
+(() => {
+  'use strict';
+
+  const thumbnails = new Map();
+  let connection;
+
+  function open() {
+    if (!connection) {
+      connection = new Promise((resolve, reject) => {
+        const request = indexedDB.open('guangyu-library', 2);
+        request.onupgradeneeded = event => {
+          if (!event.oldVersion) {
+            request.result.createObjectStore('albums', { keyPath: 'id' });
+            request.result.createObjectStore('originals');
+          }
+          request.result.createObjectStore('trash', { keyPath: 'id' });
+        };
+        request.onsuccess = () => {
+          const db = request.result;
+          db.onversionchange = () => {
+            db.close();
+            connection = null;
+          };
+          db.onclose = () => { connection = null; };
+          resolve(db);
+        };
+        request.onerror = () => reject(request.error);
+      }).catch(() => {
+        connection = null;
+        throw new Error('无法打开本地相册，请检查设备存储空间');
+      });
+    }
+    return connection;
+  }
+
+  // Read the latest album and write both stores in one transaction. Expose
+  // results only after commit, including when the browser runs out of space.
+  async function run(store, key, update) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(update ? ['albums', 'originals', 'trash'] : store,
+        update ? 'readwrite' : 'readonly');
+      const records = tx.objectStore(store);
+      const request = !update && key === undefined ? records.getAll() : records.get(key);
+      let result;
+      let failure;
+      request.onsuccess = () => {
+        try {
+          result = update
+            ? update(request.result, records, tx.objectStore('originals'), tx)
+            : request.result;
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      };
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(failure || tx.error);
+    }).catch(error => {
+      if (error instanceof LibraryError) throw error;
+      if (error?.name === 'QuotaExceededError') throw new Error('设备空间不足，请清理后重试');
+      throw new Error('无法读写本地相册，请检查存储空间后重试');
+    });
+  }
+
+  class LibraryError extends Error {}
+
+  function uniqueId(prefix) {
+    const random = crypto.getRandomValues(new Uint32Array(4));
+    return [prefix, Date.now().toString(36), ...random].join('-');
+  }
+
+  function display(album) {
+    album.publish ||= 'private';
+    for (const photo of album.photos) {
+      if (!thumbnails.has(photo.id)) thumbnails.set(photo.id, URL.createObjectURL(photo.thumb));
+      photo.thumb = thumbnails.get(photo.id);
+    }
+    return album;
+  }
+
+  async function prepare(file) {
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    try {
+      // The decoded image dimensions already include the camera's EXIF rotation.
+      image.src = url;
+      await image.decode();
+      const { naturalWidth: width, naturalHeight: height } = image;
+      if (!width || !height) throw new Error();
+      const scale = Math.min(1, 680 / Math.max(width, height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const thumb = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.9));
+      if (!thumb) throw new Error();
+      return { id: uniqueId('photo'), name: file.name, thumb, width, height };
+    } catch {
+      throw new Error('无法读取照片「' + file.name.slice(0, 48) + '」，请检查图片格式或文件是否损坏');
+    } finally {
+      image.removeAttribute('src');
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function load() {
+    return (await run('albums')).reverse().map(display);
+  }
+
+  async function full(photoId) {
+    const blob = await run('originals', photoId);
+    if (!blob) throw new Error('原图不存在');
+    return blob;
+  }
+
+  async function save(info, selected = [], progress) {
+    const { id, title, category, date, tags } = info;
+    const files = Array.from(selected);
+    if (!id && !files.length) throw new Error('请至少选择一张照片');
+    // Decode sequentially before opening the transaction so a corrupt picture
+    // cannot leave a half-imported album, and only one full image is decoded at once.
+    const added = [];
+    for (const file of files) {
+      added.push(await prepare(file));
+      if (progress) progress(added.length, files.length);
+    }
+    const key = id || uniqueId('album');
+    const album = await run('albums', key, (current, albums, originals) => {
+      if (id && !current) throw new LibraryError('相册不存在');
+      const record = { id: key, title, category, date, tags, photos: [...(current?.photos || []), ...added] };
+      for (const field of ['ip','role','coser','place','style','gear','lens','exposure','scene','notes']) {
+        record[field] = info[field] ?? current?.[field] ?? '';
+      }
+      record.publish = info.publish ?? current?.publish ?? 'private';
+      // Photos added after consent need a fresh review before exhibition.
+      if (record.publish === 'public' && id && files.length) record.publish = 'private';
+      added.forEach((photo, i) => {
+        const file = files[i];
+        originals.add(file.slice(0, file.size, file.type), photo.id);
+      });
+      if (id) albums.put(record);
+      else albums.add(record);
+      return record;
+    });
+    return display(album);
+  }
+
+  async function remove(albumId, photoId) {
+    const removed = [];
+    const album = await run('albums', albumId, (current, albums, originals) => {
+      if (!current) throw new LibraryError('相册不存在');
+      current.photos = current.photos.filter(photo => {
+        if (photoId !== undefined && photo.id !== photoId) return true;
+        originals.delete(photo.id);
+        removed.push(photo.id);
+        return false;
+      });
+      if (!removed.length) throw new LibraryError('照片不存在');
+      if (!current.photos.length) {
+        albums.delete(albumId);
+        return null;
+      }
+      albums.put(current);
+      return current;
+    });
+    for (const id of removed) {
+      if (thumbnails.has(id)) URL.revokeObjectURL(thumbnails.get(id));
+      thumbnails.delete(id);
+    }
+    return album && display(album);
+  }
+
+  async function cover(albumId, photoId) {
+    const album = await run('albums', albumId, (current, albums) => {
+      if (!current) throw new LibraryError('相册不存在');
+      const index = current.photos.findIndex(photo => photo.id === photoId);
+      if (index < 0) throw new LibraryError('照片不存在');
+      current.photos.unshift(...current.photos.splice(index, 1));
+      albums.put(current);
+      return current;
+    });
+    return display(album);
+  }
+
+  async function reorder(albumId, ids) {
+    return display(await run('albums',albumId,(album,store) => {
+      const map = new Map(album?.photos.map(p=>[p.id,p]));
+      if (!album || ids.length !== map.size || new Set(ids).size !== ids.length || ids.some(id=>!map.has(id))) {
+        throw new LibraryError('照片排序已变化，请重新打开相册');
+      }
+      album.photos = ids.map(id=>map.get(id));
+      store.put(album);
+      return album;
+    }));
+  }
+
+  // Keep original blobs in place. Moving the metadata into trash is atomic,
+  // even for a batch that includes the last photo in an album.
+  async function recycle(albumId, ids, liked = []) {
+    const selected = ids && new Set(ids);
+    const removed = [], positions = [];
+    const left = await run('albums',albumId,(album,store,_,tx) => {
+      if (!album) throw new LibraryError('找不到要删除的相册');
+      const keep = album.photos.filter((p,i) => {
+        if (selected && !selected.has(p.id)) return true;
+        removed.push(p);
+        positions.push(i);
+        return false;
+      });
+      if (!removed.length || selected && selected.size !== removed.length) throw new LibraryError('照片列表有变，请重试');
+      const keys = removed.map(p=>p.id);
+      if (!keep.length) keys.push(albumId);
+      tx.objectStore('trash').add({id:uniqueId('trash'),deletedAt:Date.now(),whole:!keep.length,positions,
+        album:{...album,photos:removed},liked:keys.filter(id=>liked.includes(id))});
+      if (!keep.length) { store.delete(albumId); return null; }
+      album.photos=keep;
+      store.put(album);
+      return album;
+    });
+    for (const p of removed) {
+      if (thumbnails.has(p.id)) URL.revokeObjectURL(thumbnails.get(p.id));
+      thumbnails.delete(p.id);
+    }
+    return left && display(left);
+  }
+  async function trash() {
+    return (await run('trash')).sort((a,b)=>b.deletedAt-a.deletedAt);
+  }
+  async function restore(id) {
+    let result;
+    await run('trash', id, (entry, trash, _, tx) => {
+      if (!entry) throw new LibraryError('该项目已移出回收站');
+      const albums = tx.objectStore('albums');
+      const request = albums.get(entry.album.id);
+      request.onsuccess = () => {
+        const current = request.result;
+        result = current || {...entry.album,photos:[]};
+        entry.album.photos.forEach((photo,i) => result.photos.splice(entry.positions[i],0,photo));
+        result.publish = [current?.publish,entry.album.publish].includes('blocked') ? 'blocked' : 'private';
+        albums.put(result);
+        trash.delete(id);
+      };
+    });
+    return display(result);
+  }
+  async function purge(id) {
+    return run('trash',id,(entry,trash,originals) => {
+      if (!entry) throw new LibraryError('该项目已移出回收站');
+      entry.album.photos.forEach(p=>originals.delete(p.id));
+      trash.delete(id);
+    });
+  }
+  window.library = { load, save, full, remove, cover, reorder, recycle, trash, restore, purge };
+})();

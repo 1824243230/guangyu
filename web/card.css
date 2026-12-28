@@ -1,0 +1,195 @@
+/* Editing and exchanging a card happen in their own dialog, away from the library. */
+.card-shell {
+  --margin: 23px;
+  width: min(92vw, 438px);
+  max-width: 100%;
+  margin: auto;
+  padding: 0;
+  background: var(--paper); color: var(--ink);
+  border: 0; border-radius: 25px; box-shadow: 0 30px 100px #0412264a;
+  overflow: hidden;
+}
+.card-shell[open] {
+  display: flex; flex-direction: column;
+  max-height: 94vh; max-height: 94dvh;
+}
+.card-shell::backdrop { background: #09162d99; backdrop-filter: blur(10px); }
+.card-shell [hidden] { display: none !important; }
+.card-bar, .card-footer, .card-tip, .card-portrait, .card-modes, .card-upload,
+.card-confirm, .card-clean { display: flex; align-items: center; }
+.card-bar { padding: 12px calc(var(--margin) - 9px); gap: 6px; flex: none; }
+.card-bar h2 { flex: 1; font-size: 20px; }
+.card-bar [data-card=preview] { color: var(--blue); font-weight: 600; padding: 8px; font-size: 14px; }
+.card-workbench { min-height: 0; padding: 0 var(--margin); overflow-y: auto; overscroll-behavior: contain; }
+.card-proof { width: 100%; }
+.card-print {
+  width: min(100%, 47vh);
+  width: min(100%, 47dvh);
+  min-width: min(250px, 100%);
+  display: block; margin: 2px auto 0;
+  border-radius: 19px;
+  box-shadow: 0 5px 21px #10204811, 0 0 0 1px var(--line);
+  cursor: zoom-in; overflow: hidden;
+}
+.card-print:disabled { cursor: default; opacity: 1; }
+#card-canvas { display: block; width: 100%; height: auto; }
+.card-tip { justify-content: center; color: var(--muted); font-size: 13px; padding: 16px 0 2px; gap: 7px; }
+.card-footer { flex: none; justify-content: center; padding: 17px var(--margin) 22px; gap: 10px; }
+.card-footer button { height: 45px; flex: 1; padding-inline: 13px; }
+.card-message {
+  margin: 13px var(--margin) 0; font-size: 13px; text-align: center;
+  color: var(--blue); flex: none; overflow-wrap: anywhere;
+}
+.card-message:empty { display: none; }
+.card-shell:not([data-mode="show"]) [data-card=edit],
+.card-shell:not([data-mode="show"]) [data-card=export],
+.card-shell:not([data-mode="preview"]) .card-footer [data-card=resume],
+.card-shell:not([data-mode="edit"]) [data-card=preview],
+.card-shell:not([data-mode="edit"]) #card-form,
+.card-shell:not([data-mode="zoom"]) .code-display,
+.card-shell:not([data-mode="delete"]) .card-confirm,
+.card-shell[data-mode="show"] [data-card=save],
+.card-shell[data-mode="show"] [data-card=back],
+.card-shell[data-mode="delete"] .card-workbench,
+.card-shell[data-mode="delete"] .card-footer,
+.card-shell[data-mode="zoom"] .card-proof,
+.card-shell[data-mode="zoom"] .card-footer,
+.card-shell[data-mode="edit"] .card-tip { display: none; }
+.card-shell[data-mode="show"] h2 { padding-left: 10px; }
+.card-shell[data-mode="zoom"] { width: min(96vw, 600px); }
+.code-display { text-align: center; padding: 0 0 24px; }
+.code-display button { display: inline-block; cursor: zoom-out; }
+.code-display img { display: block; width: min(100%, 68vh); height: auto; max-height: 68vh; object-fit: contain; margin: 0 auto; background: white; }
+.code-display h3, .code-display p { overflow-wrap: anywhere; margin-top: 10px; }
+.code-display p { color: var(--secondary); }
+.card-confirm { flex-wrap: wrap; padding: 0 var(--margin) 22px; gap: 15px; }
+.card-confirm p { width: 100%; }
+.card-confirm button { flex: 1; }
+.card-confirm .red { background: #e9445f; box-shadow: none; }
+#card-form { display: flex; flex-direction: column; gap: 13px; padding: 3px; min-width: 0; }
+#card-form input, #card-form textarea {
+  width: 100%; font: 400 15px/1.45 var(--font); min-height: 42px;
+  display: block; background: var(--surface); border: 1px solid var(--line); color: var(--ink);
+  padding: 9px 12px; border-radius: 11px; margin-top: 6px;
+}
+#card-form input:focus-visible, #card-form textarea:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 0;
+}
+#card-form input::placeholder, #card-form textarea::placeholder { color: var(--muted); }
+#card-form label, #card-form legend { font-size: 14px; font-weight: 600; }
+#card-form small { display: block; font-size: 12px; line-height: 1.65; margin-top: 6px; color: var(--muted); }
+.card-portrait { gap: 17px; margin-bottom: 1px; }
+.card-portrait label, .card-upload { position: relative; }
+.card-portrait img { height: 68px; width: 68px; border-radius: 50%; }
+.card-portrait label span {
+  position: absolute; right: -3px; bottom: -1px; padding: 4px;
+  border-radius: 50%; background: var(--accent); border: 2px solid var(--paper); color: white;
+}
+#card-form input[type="file"] {
+  position: absolute; inset: 0; margin: 0; height: 100%; opacity: 0; cursor: pointer;
+}
+.card-portrait label:focus-within, .card-upload:focus-within { outline: 2px solid var(--accent); }
+.card-portrait button { color: var(--blue); font-weight: 650; }
+.card-portrait button + button { color: var(--muted); font-weight: normal; font-size: 13px; margin-left: 16px; }
+#card-form fieldset { min-width: 0; border: 0; margin: 0; padding: 0; }
+.card-modes { gap: 5px; margin: 8px 0; border-radius: 12px; padding: 4px; background: var(--surface); }
+.card-modes button { flex: 1; font-size: 13px; color: var(--secondary); padding: 9px 0; white-space: nowrap; }
+.card-modes button[aria-pressed="true"] {
+  font-weight: 600; color: var(--blue); background: var(--paper); box-shadow: 0 2px 7px #10224911; border-radius: 9px;
+}
+.card-upload { justify-content: center; gap: 7px; height: 45px; color: var(--blue); border: 1px dashed var(--accent); border-radius: 10px; }
+.picture-hint { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 6.6em; overflow: auto; }
+#card-form .card-clean { gap: 9px; margin-top: 10px; font-size: 13px; }
+#card-form input[type="checkbox"] { padding: 0; margin: 0; width: 18px; height: 18px; min-height: 0; accent-color: var(--accent); }
+#card-form [data-card=delete] { color: #e44765; padding-block: 7px; font-size: 14px; }
+@media (min-width: 800px) {
+  .card-shell[data-mode="edit"] { width: min(94vw,920px); }
+  .card-shell[data-mode="edit"] .card-workbench {
+    display: grid; grid-template-columns: 1fr 1.12fr; gap: 30px;
+  }
+  .card-shell[data-mode="edit"] .card-proof {
+    display: grid; place-items: center; padding: 18px; border-radius: 18px;
+    background: var(--surface); min-height: 0; overflow: hidden;
+  }
+  .card-shell[data-mode="edit"] .card-print { min-width: 0; width: min(100%, 51vh); }
+  .card-shell[data-mode="edit"] #card-form { overflow-y: auto; padding-right: 10px; }
+  .card-shell[data-mode="edit"] .card-footer { width: 50%; align-self: end; }
+}
+@media (max-width: 799px) {
+  .card-shell[data-mode="edit"] { width: min(94vw, 510px); }
+  .card-shell[data-mode="edit"] .card-proof { display: none; }
+}
+@media (max-width: 530px) {
+  .card-shell { --margin: 18px; }
+  .card-shell[data-mode="edit"] { width: 100%; margin: auto 0 0; border-radius: 23px 23px 0 0; }
+  .card-shell[data-mode="edit"] .card-bar { padding-block: 10px; }
+  .card-shell[data-mode="edit"] .card-footer { padding-block: 12px max(16px,env(safe-area-inset-bottom)); }
+  .card-bar h2 { font-size: 18px; }
+  .card-footer button { padding-inline: 8px; font-size: 14px; }
+}
+@media (max-height: 620px) {
+  .card-shell[open] { max-height: 99vh; }
+  .card-bar { padding-block: 4px; }
+  .card-footer { padding-block: 7px; }
+  .card-print { min-width: min(175px,100%); }
+}
+@media (max-height: 510px) and (min-width: 540px) {
+  .card-shell[data-mode="show"], .card-shell[data-mode="preview"] {
+    display: grid; grid-template-columns: 54% 46%; grid-template-rows: auto 1fr auto;
+  }
+  .card-shell[data-mode="show"] .card-workbench,
+  .card-shell[data-mode="preview"] .card-workbench { grid-row: 1 / 4; padding: 9px 5px; }
+  .card-print { width: min(100%, 68vh); min-width: 0; }
+  .card-tip { display: none; }
+  .card-footer { grid-row: 3; flex-direction: column; align-items: stretch; }
+  .card-footer button { flex: none; }
+  .card-bar h2 { font-size: 16px; }
+  .card-shell[data-mode="zoom"] .code-display h3, .card-shell[data-mode="zoom"] .code-display p { display: none; }
+  .card-shell[data-mode="zoom"] .code-display img { max-height: 75vh; }
+}
+
+/* Contact channels share one editor; only the currently selected code is printed. */
+.card-channel-head, .card-channel-list, .card-edit-channels, .card-location {
+  display: flex; align-items: center; gap: 8px;
+}
+.card-booking { background: var(--surface); border-radius: 12px; padding: 0 13px; }
+.card-booking summary { font-size: 14px; font-weight: 600; padding: 12px 0; color: var(--blue); cursor: pointer; }
+.card-booking label { display: block; margin-bottom: 12px; }
+.card-booking input, .card-booking select, #card-form .card-booking textarea { background: var(--paper) !important; }
+.card-location label { flex: 1; min-width: 0; }
+.card-location select {
+  margin-top: 6px; display: block; padding: 9px; width: 100%; border: 1px solid var(--line);
+  height: 42px; border-radius: 11px; font-size: 15px;
+}
+.card-channel-head { justify-content: space-between; font-size: 14px; }
+.card-channel-head button { color: var(--blue); padding: 5px 0 5px 10px; font-weight: 650; }
+.card-channel-list, .card-edit-channels {
+  position: relative;
+  flex: none; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: none; padding: 3px;
+}
+.card-channel-list { margin: 0 calc(var(--margin) - 3px) 14px; }
+.card-channel-list::-webkit-scrollbar, .card-edit-channels::-webkit-scrollbar { display: none; }
+.card-channel-list button, .card-edit-channels button {
+  background: var(--surface); color: var(--secondary); padding: 9px 14px;
+  border-radius: 20px; flex: auto; white-space: nowrap; font-size: 13px; font-weight: 600;
+}
+.card-channel-list button[aria-pressed=true], .card-edit-channels button[aria-pressed=true] {
+  color: var(--blue); background: var(--cloud); box-shadow: inset 0 0 0 1px var(--accent);
+}
+#card-form [data-card=remove-channel] { color: var(--secondary); font-size: 14px; min-height: 39px; }
+.card-public .card-workbench { padding-bottom: 22px; }
+.card-shell[data-mode=zoom] .card-channel-list:not([hidden]) + .card-workbench .code-display img { max-height: 58vh; }
+@media (max-height: 510px) and (min-width: 540px) {
+  .card-shell[data-mode="show"], .card-shell[data-mode="preview"] {
+    width: min(96vw, 680px); grid-template-rows: auto auto 1fr auto;
+  }
+  .card-shell[data-mode="show"] .card-workbench,
+  .card-shell[data-mode="preview"] .card-workbench { grid-row: 1 / 5; }
+  .card-channel-list { margin: 0 8px 3px; }
+  .card-channel-list button { padding: 7px 10px; }
+  .card-footer { grid-row: 4; }
+  .card-footer button { min-height: 36px; height: 37px; }
+  .card-message { margin-top: 5px; }
+}
+
