@@ -5,7 +5,13 @@
   const tabs = {jobs: '工作台', ideas: '动作灵感', compare: '原片对比'};
   const stages = ['待拍摄', '待选片', '待修图', '修图中', '待确认', '待返片', '已返片', '已归档'];
   const grants = ['待确认', '仅私下返片', '可公开展示', '限定用途', '不授权'];
-  const groups = ['单人', '坐姿', '动态', '道具', '双人'];
+  const groups = ['单人', '坐姿', '动态', '道具', '双人', '情绪'];
+  const studies = [...window.soloPoses, ...window.scenePoses];
+  // Mix the categories in the gallery without changing their teaching order
+  // within a category. Only these bundled records contain drawing commands.
+  const lessons = groups.map(group=>studies.filter(item=>item.group===group));
+  const guides = Array.from({length:Math.max(...lessons.map(set=>set.length))},
+    (_,i)=>lessons.map(set=>set[i]).filter(Boolean)).flat();
   const clean = (v = '') => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;')
     .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
   const uid = type => type + '-' + [...crypto.getRandomValues(new Uint8Array(16))]
@@ -108,66 +114,6 @@
       URL.revokeObjectURL(source);
     }
   }
-
-  // Eight poses from the built-in portrait sets plus hand-drawn movement studies.
-  const builtIns = [
-    ['回眸特写', '单人', '肩膀斜对镜头，先看向身后，再让眼神慢慢追到镜头。', '用前景花枝遮住一角，眼睛放在画面上方三分之一处。', 'p1-1'],
-    ['伞下侧颜', '道具', '伞柄放在离镜头较远的一侧，头略低，手指自然弯曲。', '伞沿留出完整弧线，用侧逆光勾出发丝。', 'p1-2'],
-    ['霓虹侧身', '单人', '身体朝侧面，肩线一高一低，只把脸转向镜头。', '让远处灯光落在发梢外侧，避免亮斑压住双眼。', 'p2-1'],
-    ['聆听信号', '道具', '一手轻扶耳机，手肘向下，目光投向画外。', '机位稍低，给视线方向留白，背景用冷色灯带。', 'p2-2'],
-    ['花田停步', '单人', '侧身慢走，摄影师喊停时回头，保持肩膀放松。', '以花朵框住脸颊，避免地平线穿过头顶。', 'p3-1'],
-    ['迎风抬头', '道具', '把帽子自然提在身侧，闭眼抬头，让风吹起头发。', '保留地平线和夕阳，人物偏离中心，注意脸部补光。', 'p3-2'],
-    ['灯影回首', '单人', '放低靠镜头的肩膀，身体微转，笑意先从眼睛开始。', '让灯笼形成对角线，眼部对焦，背景保持柔和。', 'p4-1'],
-    ['团扇夜游', '道具', '扇面稍微朝外，手腕贴近胸口，抬头望向灯笼。', '人物放在左侧，灯笼在右侧形成纵深。', 'p4-2'],
-    ['台阶休息', '坐姿', '坐在台阶前沿，一腿伸出，另一腿弯曲，手掌轻搭膝盖。', '拍摄高度接近胸口，在伸腿方向留出空间。', 'sit'],
-    ['窗边托腮', '坐姿', '一侧手肘搭在抬高的膝盖上，指背轻托下颌。', '利用窗框作竖向引导线，人物面向柔和的窗光。', 'chin'],
-    ['轻盈跃起', '动态', '一手向斜上方伸展，另一手打开，双膝自然弯曲。', '低机位连拍，给手指上方留足空间，背景尽量简洁。', 'jump'],
-    ['飞奔入镜', '动态', '沿画面斜线小跑，前后手臂交替，身体微向前倾。', '横构图预留前方空间，在两脚分开时按下快门。', 'run'],
-    ['剑锋出鞘', '道具', '呈弓步站立，道具剑斜向空处，另一只手在身后打开。', '略低机位，剑身和肩膀错开，拍全剑尖。', 'sword'],
-    ['背靠背', '双人', '两人背靠背，一人抱臂，另一人抬手，眼神各看一侧。', '左右平衡构图，面部轮廓与背景亮处错开。', 'pair'],
-    ['默契击掌', '双人', '两人互相靠近，同时抬起内侧手掌，外侧手自然伸展。', '双手相遇处放在构图中心，连拍捕捉相视一笑。', 'highfive'],
-    ['步调一致', '双人', '并肩踏出同一侧的脚，内侧手相牵，外侧手自然摆动。', '略低机位拍全身，用走道消失点引导视线。', 'walk']
-  ].map(([title,group,action,composition,art]) => ({id:'pose-'+art,title,group,action,composition,art}));
-
-  // Coordinates describe head, waist, two elbows/hands and two knees/feet.
-  function sketch(art) {
-    const poses = {
-      sit:   [67,36, 62,86, 44,73,34,97, 91,66,107,80, 97,93,89,135, 110,79,146,113],
-      chin:  [87,33, 68,89, 56,78,41,99, 104,68,95,44, 92,99,122,137, 104,71,103,127],
-      jump:  [75,25, 83,78, 48,55,24,42, 106,26,122,6, 69,105,30,96, 112,91,127,122],
-      run:   [106,31, 82,78, 66,56,44,78, 124,64,139,39, 66,106,28,102, 118,83,106,128],
-      sword: [77,30, 70,83, 48,65,22,68, 115,62,129,54, 51,110,26,140, 110,93,121,138],
-      folded:[83,24, 89,78, 68,70,97,57, 106,73,75,58, 75,109,60,141, 94,109,97,141],
-      wave:  [84,24, 89,78, 55,58,43,29, 109,66,104,91, 76,105,54,141, 96,112,94,141],
-      high:  [84,27, 86,80, 57,63,34,80, 116,38,132,16, 65,105,44,138, 95,112,104,141],
-      stride:[83,25, 86,78, 59,63,49,87, 111,63,132,85, 73,109,58,138, 98,107,113,138]
-    };
-    function figure(name, second = false) {
-      const [x,y,h,k,ex,ey,px,py,fx,fy,qx,qy,lx,ly,ax,ay,rx,ry,bx,by] = poses[name];
-      const color = second ? '#dd748f' : '#536fc7', shadow = second ? '#904e79' : '#36467b';
-      const hand = `<path d="M${x-11} ${y+22}L${ex} ${ey} ${px} ${py}M${x+11} ${y+22}L${fx} ${fy} ${qx} ${qy}"/>`;
-      return `<g stroke-linecap="round" stroke-linejoin="round" fill="none">
-        <path stroke="${shadow}" stroke-width="12" d="M${h-6} ${k}L${lx} ${ly} ${ax} ${ay}M${h+6} ${k}L${rx} ${ry} ${bx} ${by}"/>
-        <path stroke="#fdfaff" stroke-width="8" d="M${ax-3} ${ay}h12M${bx-3} ${by}h12"/>
-        <path stroke="#ffd2b7" stroke-width="9" d="M${x} ${y}v20"/>
-        <path fill="${color}" d="M${x-14} ${y+18}q14-6 28 0L${h+15} ${k+4}h-30Z"/>
-        <g stroke="${color}" stroke-width="9">${hand}</g>
-        <path stroke="#fff" stroke-opacity=".7" stroke-width="2" d="M${x-7} ${y+17}l8 9 7-9M${h-12} ${k}h24"/>
-        <g fill="#ffdbbd"><circle cx="${px}" cy="${py}" r="4.5"/><circle cx="${qx}" cy="${qy}" r="4.5"/><circle cx="${x}" cy="${y}" r="12.5"/></g>
-        <path fill="${shadow}" d="M${x-11} ${y+14}q-12-33 12-29q14 1 12 16q-3-2-6-8q-6 7-14 8l2 14Z"/>
-        <circle fill="${shadow}" cx="${x+7}" cy="${y+1}" r="1.4"/>
-        <path stroke="#ffcb49" stroke-width="2" d="M${x-8} ${y-3}l-3-4m3 0-3 4"/>
-      </g>`;
-    }
-    const pair = {pair:['folded','wave'], highfive:['high','high'], walk:['stride','stride']}[art];
-    const people = pair ?
-      `<g transform="translate(-42 0)">${figure(pair[0])}</g><g transform="translate(222 0) scale(-1 1)">${figure(pair[1],true)}</g>` :
-      (art === 'sit' || art === 'chin' ? '<path d="M5 99h87v50H5z" fill="#ffffffaa"/>' :
-        art === 'sword' ? '<path d="M122 61L170 13M121 46l15 16" stroke="#f59755" stroke-width="4"/>' : '') + figure(art);
-    return `<svg class="st-sketch" aria-hidden="true" viewBox="-12 -4 204 158">
-      <circle cx="88" cy="72" r="67" fill="#ffffff66"/><ellipse cx="90" cy="145" rx="83" ry="4" fill="#4d569922"/>${people}</svg>`;
-  }
-
 
   let active;
   function open(initial = 'jobs') {
@@ -558,29 +504,43 @@
       const ids = v => Array.isArray(v) ? v.filter(id=>typeof id === 'string') : [];
       return {id:'idea-state',type:'flags',favorites:ids(state.favorites),done:ids(state.done)};
     }
-    let built = builtIns;
+    let built = window.classicPoses;
     try {
       const useSamples = JSON.parse(localStorage.getItem('gy:profile'))?.samples !== false;
       const order = JSON.parse(localStorage.getItem('gy:sampleOrder'));
-      built = builtIns.filter(i => {
-        if (!i.art.includes('-')) return true;
+      built = window.classicPoses.filter(i => {
+        if (!i.art) return true;
         const visible = order?.[i.art.slice(0,2)];
         return useSamples && (!Array.isArray(visible) || visible.includes(i.art));
       });
     } catch { /* Default to the bundled examples. */ }
-    const catalog = () => [...rows('idea'), ...built];
+    const cards = [];
+    for (let i=0;i<Math.max(built.length/2,guides.length/groups.length);i++) {
+      cards.push(...built.slice(i*2,i*2+2), ...guides.slice(i*groups.length,(i+1)*groups.length));
+    }
+    const catalog = () => [...rows('idea'), ...cards];
     const byId = id => catalog().find(item=>item.id===id);
-    function posePicture(item) {
+    function posePicture(item, large=false) {
       if (item.type==='idea') {
         return source(item.id) ? `<img src="${source(item.id)}" alt="${clean(item.title)}" loading="lazy">` : '图片缺失';
       }
-      if (item.art.includes('-')) return `<img src="assets/photos/${item.art}.webp" alt="${item.title}" loading="lazy">`;
-      return sketch(item.art);
+      if (item.people) {
+        if (large) return window.poseArt(item);
+        // Keep the grid light. Reuse one lazy thumbnail per drawing until the
+        // studio closes, also when marking a card or editing the search query.
+        if (!urls.has(item.id)) {
+          const blob = new Blob([window.poseArt(item)],{type:'image/svg+xml'});
+          urls.set(item.id,URL.createObjectURL(blob));
+        }
+        return `<img class="st-study" src="${urls.get(item.id)}" alt="" loading="lazy">`;
+      }
+      return `<img src="assets/photos/${item.art}.webp" alt="${item.title}" loading="lazy">`;
     }
     function filteredIdeas() {
       const state = flags(), query = ideas.q.trim().toLowerCase();
-      return catalog().filter(i => ([i.title,i.group,i.composition,i.action].join(' ').toLowerCase().includes(query)) &&
+      return catalog().filter(i => ([i.title,i.group,i.composition,i.action,i.cue].join(' ').toLowerCase().includes(query)) &&
         (!ideas.group || ideas.group === i.group || (ideas.group==='mine' && i.type==='idea') ||
+        (ideas.group==='guides' && guides.includes(i)) ||
         (ideas.group==='like' && state.favorites.includes(i.id)) ||
         (ideas.group==='done' && state.done.includes(i.id)) ||
         (ideas.group==='todo' && !state.done.includes(i.id))));
@@ -588,10 +548,10 @@
     function ideasView() {
       const list = catalog(), done = flags().done;
       const count = list.filter(i=>done.includes(i.id)).length;
-      const tabs = [['','全部'],['mine','我的参考'],['like','收藏'],...groups.map(g=>[g,g]),['todo','未完成'],['done','已完成']];
+      const tabs = [['','全部'],['guides',`新动作 ${guides.length}`],['mine','我的参考'],['like','收藏'],...groups.map(g=>[g,g]),['todo','未完成'],['done','已完成']];
       return `<div class="st-row st-intro"><div><div class="st-kicker">${glyph('stars',16)} POSING GUIDE</div><h1>动作灵感</h1></div>
         <div class="st-buttons">${button('random','随机','shuffle')}${button('create','导入参考','add','idea','primary')}</div></div>
-        <div class="st-idea-toolbar">${search(ideas.q,'搜索动作或构图')}
+        <div class="st-idea-toolbar">${search(ideas.q,'搜动作、口令或构图')}
           <div class="st-progress"><progress value="${count}" max="${list.length || 1}"></progress>
           ${button('checklist',`已拍 ${count} / ${list.length}`,'check','','st-link')}</div>
         </div>
@@ -607,7 +567,7 @@
       }
       return `<div class="st-idea-grid">${list.map(i=>
         `<article class="st-idea">
-          <button data-st="pose" data-key="${i.id}"><span class="st-art">${posePicture(i)}</span>
+          <button data-st="pose" data-key="${clean(i.id)}"><span class="st-art" data-guide="${i.people?clean(i.group):''}">${posePicture(i)}</span>
             <strong>${clean(i.title)}</strong><small>${clean(i.group)}${done.includes(i.id)?' · 已拍摄':''}</small></button>
           ${round('favorite',favorites.includes(i.id)?'取消收藏':'收藏动作','heart',i.id,favorites.includes(i.id))}
           ${round('done',done.includes(i.id)?'取消已拍':'标为已拍','check',i.id,done.includes(i.id))}
@@ -617,25 +577,46 @@
       const item = byId(id);
       if (!item) return;
       const state = flags(), liked = state.favorites.includes(id), done = state.done.includes(id);
+      const list = filteredIdeas(), index = list.indexOf(item);
+      const position = index<0 ? top()?.position ?? 0 : index;
       if (top()?.classList.contains('st-pose')) pop();
       const layer = modal(item.title, `<div class="st-pose-body">
-        <div class="st-art ${ideas.mirror?'st-mirrored':''}">${posePicture(item)}</div>
+        <div class="st-art ${ideas.mirror?'st-mirrored':''}" data-guide="${item.people?clean(item.group):''}">${posePicture(item,true)}</div>
         <div class="st-guidance">
           <div class="st-row"><span class="st-stage">${clean(item.group)}</span>
             <div class="st-buttons">
               ${item.type==='idea'?round('edit','编辑参考','edit',id):''}
+              ${round('next-pose','随机换一个','shuffle',id)}
               ${round('mirror','镜像参考','mirror',id,ideas.mirror)}
               ${round('favorite',liked?'取消收藏':'收藏动作','heart',id,liked)}
             </div>
           </div>
+          ${item.cue?`<div class="st-cue"><strong>现场口令</strong><p>${clean(item.cue)}</p></div>`:''}
           ${item.action?`<h3>动作提示</h3><p>${clean(item.action)}</p>`:''}
           ${item.composition?`<h3>构图建议</h3><p>${clean(item.composition)}</p>`:''}
         </div>
         </div><div class="st-foot st-pose-foot">
-          ${button('next-pose','换一个','shuffle',id)}
-          ${button('done',done?'已拍摄 · 撤销':'标为已拍','check',id,done?'soft':'primary')}
+          <div class="st-pager">
+            ${round('previous','上一个动作','right',id)}
+            <span>${index<0?'已移出':`${index+1} / ${list.length}`}</span>
+            ${round('following','下一个动作','right',id)}
+          </div>
+          ${button('done',done?'撤销已拍':'标为已拍','check',id,done?'soft':'primary')}
         </div>`,'st-pose');
       layer.item = item;
+      layer.position = position;
+      for (const b of layer.querySelectorAll('.st-pager button,[data-st=next-pose]')) {
+        b.disabled = list.length <= (index<0 ? 0 : 1);
+      }
+    }
+    function stepPose(delta) {
+      const layer=top(), list=filteredIdeas();
+      if (!list.length) return;
+      // A checkmark can remove the current card from the unfinished filter.
+      // In that case the next card has moved into this very slot.
+      const index=list.indexOf(layer.item);
+      const slot=index<0 ? layer.position+Math.min(delta,0) : index+delta;
+      pose(list[(slot+list.length)%list.length].id);
     }
     async function toggleFlag(key,id) {
       const state = flags(), list = state[key];
@@ -645,7 +626,11 @@
       const scrollX = $('.st-cats').scrollLeft;
       render();
       $('.st-cats').scrollLeft = scrollX;
-      if (top()) pose(id);
+      if (top()) {
+        const y=$('.st-pose-body').scrollTop;
+        pose(id);
+        $('.st-pose-body').scrollTop=y;
+      }
     }
     function randomPose(skip) {
       let list = filteredIdeas();
@@ -863,6 +848,8 @@
         }
         case 'random': randomPose(); break;
         case 'next-pose': randomPose(key); break;
+        case 'previous': stepPose(-1); break;
+        case 'following': stepPose(1); break;
         case 'favorite': case 'done': task(()=>toggleFlag(action==='done'?'done':'favorites',key)); break;
         case 'checklist': checklist(); break;
         case 'reset': confirm('重置已拍清单','清除所有动作的已拍标记？收藏与参考图片会保留。','重置',async()=>{

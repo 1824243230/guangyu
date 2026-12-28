@@ -5,80 +5,88 @@
   const tau = Math.PI * 2;
   const path = d => new Path2D(d);
 
-  // The outer edge at the chest takes over from the old cuff mask. The first
-  // and last points of each lower panel lie inside the original shoulder.
+  // Cut the outer seams once, from the front shoulder to the back. The yoke
+  // extends them around the painted collar, and the bridge closes the lower
+  // panel underneath it. Both layers must meet along the very same curve.
   const form = {
     summer: {
-      trim:'M-80 553H278Q216 630 195 687L179 747H-80Z',
+      sides:`M324 501 C278 575 214 609 217 691 C218 748 248 778 250 821
+        Q258 879 271 927 Q258 947 268 974 Q222 1065 197 1171 L176 1308 H651
+        C625 1133 555 1030 534 949 Q544 925 537 906 C571 793 608 611 563 499`,
+      yoke:'Q657 469 629 384 L351 335 Z',
+      bridge:'Q529 431 463 427 Q372 425 324 501Z',
       join:[557,622],
-      edge:`M281 555 C223 622 179 645 179 700 C179 756 201 781 210 825 Q218 874 227 918
-        Q210 949 228 973 Q194 1036 180 1120 L156 1308 H677
-        C638 1139 574 1026 556 945 Q571 920 560 900
-        C589 808 631 610 580 502 Q560 455 511 434 Q375 389 281 555Z`,
       swatch:[362,523,102,92],
       colors:['#fffefd','#f4f4fc','#d2daf5','#a5b7de','#7489ba']
     },
     sakura: {
-      trim:'M-80 523H224Q161 580 173 644L180 734H-80Z',
-      join:[669,723],
-      edge:`M186 642Q167 678 189 736L205 819Q191 843 198 858
-        C154 995 178 1121 186 1308H677C682 1104 663 989 612 867
-        Q624 845 612 806 Q657 638 644 559L474 527Z`,
+      sides:`M373 451 C288 526 237 573 234 657 Q234 718 251 777
+        Q257 804 250 827 L254 849 C227 959 213 1121 225 1308H639
+        C642 1101 592 984 569 853 Q578 833 572 801 Q604 638 595 528`,
+      yoke:'Q610 505 656 439 L605 355 H403 Z',
+      bridge:'L464 486 L373 451Z',
+      join:[637,694],
       swatch:[482,490,121,123],
       colors:['#ffeddb','#ffbec3','#f099ab','#d57794','#a44971']
     },
     galaxy: {
-      trim:'M-80 485H240Q147 572 139 686L142 743H-80Z',
-      join:[623,720],
-      edge:`M217 514 C142 600 122 670 150 765Q175 832 173 861L166 890L176 904
-        Q172 946 165 969L152 1010Q156 1037 180 1047L165 1112
-        L144 1308H693L635 1104Q667 1081 650 1043L654 992L636 945
-        Q620 882 635 808Q656 735 616 581Z`,
+      sides:`M255 466 C197 555 170 633 197 730 Q234 827 222 864
+        L218 884L227 904 Q226 954 209 985 L202 1014Q209 1036 228 1043
+        L211 1118 L180 1308H654L590 1097Q613 1070 599 1042
+        L602 1001 Q566 899 592 792 Q614 690 580 558`,
+      yoke:'C634 558 691 527 712 493L736 445L725 310H205L215 450Z',
+      bridge:'L320 507Z',
+      join:[613,710],
       swatch:[461,482,88,131],
       colors:['#fff2fe','#d5baff','#9d9df4','#6661ba','#333674']
     },
     festival: {
-      trim:'M-80 520H306Q225 551 189 679L196 740H-80Z',
-      join:[641,722],
-      edge:`M238 603Q165 684 193 777L201 867Q187 887 196 904
-        Q178 975 191 1081L200 1308H684Q688 1055 621 922
-        L613 862Q645 772 649 622Z`,
+      sides:`M352 482 C256 554 224 628 238 726 L254 856
+        Q246 876 252 900 Q228 983 236 1081 L241 1308H644
+        C649 1097 580 1007 573 900 L573 859Q603 720 593 551`,
+      yoke:'Q626 506 650 458 L561 369 L395 398Z',
+      bridge:'L458 504Z',
+      join:[661,720],
       swatch:[374,490,104,125],
       colors:['#9b75a3','#453983','#2d2d69','#1f2050','#141234']
     },
     snow: {
-      trim:'M-80 511H204Q138 575 151 672L157 740H-80Z',
-      join:[622,717],
-      edge:`M214 526C141 587 133 670 164 758Q197 841 191 884
-        Q187 934 169 974Q125 1112 115 1308H708L691 1152
-        Q679 1047 648 960Q623 924 640 875Q694 794 705 702L677 578Z`,
+      sides:`M240 465 C180 555 177 659 212 759Q245 838 239 875
+        Q236 928 220 971 Q191 1071 148 1308 H672L649 1157
+        C639 1053 577 962 603 870 Q667 728 642 590`,
+      yoke:'C647 542 681 549 702 519L717 465V275H245L220 436Z',
+      bridge:'L349 511Z',
+      join:[610,715],
       swatch:[460,515,145,123],
       colors:['#fffaef','#fff5f0','#e0e5f3','#b8c5dd','#8996b6']
     },
     maple: {
-      trim:'M-80 491H188Q117 530 133 607L148 749H-80Z',
-      join:[666,723],
-      edge:`M128 589Q127 661 149 716L165 795Q155 815 170 835
-        Q142 919 156 1081L178 1308H617Q625 1020 519 834Q531 812 522 792
-        L549 594Q552 550 536 506L344 501Z`,
+      sides:`M251 416 C176 520 160 574 186 686L207 793 Q199 815 205 833
+        C173 953 184 1080 214 1308H585 Q585 1025 494 832 Q501 808 495 788
+        Q520 605 506 482`,
+      yoke:'L542 421 L530 335 H268Z',
+      bridge:'L297 481 Z',
+      join:[617,696],
       swatch:[391,472,114,97],
       colors:['#ffe1a0','#ed8834','#ca5521','#9e3719','#63221c']
     },
     neon: {
-      trim:'M-80 494H265Q191 548 155 680L142 741H-80Z',
-      join:[612,721],
-      edge:`M265 524C179 611 137 651 139 736Q166 801 163 850L149 909L159 929
-        Q153 999 124 1054L142 1082L118 1187L108 1308H724L694 1131
-        L671 1022Q636 955 643 899Q675 786 674 710L612 578Z`,
+      sides:`M289 492 C220 592 167 641 193 742Q222 814 207 873
+        L202 903 L212 922 Q203 985 180 1041 L191 1072 L153 1196 L145 1308
+        H663 L635 1127 L620 1031 Q583 950 594 881 Q644 716 599 563`,
+      yoke:'C647 564 686 548 704 513L735 344L448 321 L292 390Z',
+      bridge:'L331 548Z',
+      join:[608,714],
       swatch:[398,525,103,147],
       colors:['#8fcdff','#686eb6','#454887','#282652','#151339']
     },
     film: {
-      trim:'M-80 486H244Q167 539 174 645L187 736H-80Z',
-      join:[637,721],
-      edge:`M200 537 Q154 615 181 727L201 867Q185 915 213 943
-        L222 970Q163 1066 144 1308H665Q649 1102 534 943
-        Q557 925 548 897Q583 757 584 622L559 492Z`,
+      sides:`M291 450 Q190 558 221 708 L236 834 Q251 892 245 913 L252 965
+        C206 1042 194 1145 182 1308H622 Q597 1044 513 943
+        Q527 917 518 892 Q556 673 549 510`,
+      yoke:'Q547 440 508 363 L435 297L300 347Z',
+      bridge:'L383 458Z',
+      join:[587,704],
       swatch:[443,489,121,154],
       colors:['#fffbde','#fce2bc','#e5c4a4','#c29c79','#8b6146']
     }
@@ -105,6 +113,7 @@
     const spec=form[scene];
     if (!spec) return;
     const art=source.canvas || source;
+    const body=path(spec.sides+spec.bridge);
     const texture=fabricPattern(ctx,art,spec.swatch);
     const [rim,lit,mid,dark,ink]=spec.colors;
     function ramp(x1,y1,x2,y2,...colors) {
@@ -190,8 +199,9 @@
     const shoulder=upper.getContext('2d');
     shoulder.drawImage(ctx.canvas,0,0);
     shoulder.translate(76,-201);
+    shoulder.globalCompositeOperation='destination-in';
+    shoulder.fill(path(spec.sides+spec.yoke));
     shoulder.globalCompositeOperation='destination-out';
-    shoulder.fill(path(spec.trim));
     const [start,end]=spec.join;
     const fade=shoulder.createLinearGradient(0,start,0,end);
     fade.addColorStop(0,'#0000');
@@ -235,14 +245,14 @@
       fill('M376 747Q510 715 565 631L523 804L544 773Q506 904 417 934L477 843Q396 883 337 880Q398 847 436 768Z','#405ea456');
       fill('M195 905Q288 950 459 913L274 965L213 952Z','#ffffff89');
       line('M188 795Q241 836 282 821M219 921Q255 938 289 946M495 911Q548 891 579 837',ink+'ab');
-      wash(spec.edge,.12);
+      wash(body,.12);
       // The lens strap is secured through the original rectangular buckle.
-      strap('M314 507Q276 567 262 668',19,'#30394c','#182239','#8794ac');
-      const clasp='M266 596L290 602L282 631L258 625Z';
+      strap('M353 486Q308 558 295 650',19,'#30394c','#182239','#8794ac');
+      const clasp='M296 594L320 600L312 629L288 623Z';
       line(clasp,'#1b243b',8);
       line(clasp,'#aab7c4',4);
-      line('M265 596L288 601','#fff9eb',2.5);
-      line('M255 657L272 661','#8493b3',2,[2,3]);
+      line('M295 594L318 599','#fff9eb',2.5);
+      line('M288 645L305 649','#8493b3',2,[2,3]);
       // Deep blue pleats open below the tucked hem.
       panel('M167 955Q387 997 602 921L718 1338H107Z',
         ramp(172,1029,663,1039,'#56699e','#273d79','#243b76','#173069','#142048'),'#1f315d');
@@ -264,13 +274,13 @@
     // The obi wraps around the waist underneath the near arm. Match the
     // embroidered silk to the sash and the knot visible in the base painting.
     const kimono={
-      sakura:{x:179,y:642,width:437,depth:184,right:764,
+      sakura:{x:232,y:651,width:353,depth:157,right:695,
         silk:['#fff6dc','#fdd2b8','#d79699','#ac6978'],cord:'#c54869',shine:'#ffe5dc',
         motif:'#ffede7e6',stamen:'#ca774f',swatch:[672,587,69,88]},
-      festival:{x:192,y:707,width:436,depth:184,right:795,
+      festival:{x:232,y:716,width:355,depth:157,right:713,
         silk:['#fff2c3','#ffd6a1','#cf9382','#7b516c'],cord:'#b44759',shine:'#ffc490',
         motif:'#c3b8f8e6',stamen:'#ffbf90',swatch:[544,625,83,70]},
-      maple:{x:133,y:618,width:394,depth:178,right:662,
+      maple:{x:179,y:622,width:329,depth:161,right:608,
         silk:['#c65532','#992725','#771925','#50101b'],cord:'#d59453',shine:'#fff0c4',
         motif:'#ffebc7de',stamen:'#e7aa54',swatch:[548,562,69,87]}
     };
@@ -282,7 +292,20 @@
       const material=fabricPattern(ctx,art,o.swatch);
       ctx.save();
       ctx.translate(right,start);
-      ctx.scale(1,length/200);
+      // The folded loops sit behind the back seam, clear of the moving elbow.
+      ctx.scale(.79,length/225);
+      const wing='M-225 76C-169 -36 -86 -136 -56 -121 Q1 -94 6 -49 Q12 -13 -25 39Z';
+      panel(wing,ramp(-185,45,-52,-82,silk[3],silk[2],silk[1],silk[0]),silk[3]);
+      wash(wing,.46,material);
+      within(wing,()=>{
+        fill('M-195 51Q-125 -58 11 -62Q-89 -31 -80 32Z',silk[3]+'82');
+        line('M-138 -16Q-58 -72 6 -57',silk[0],4);
+        line('M-137 -11Q-58 -66 6 -52',silk[1],2);
+        line('M-118 -115Q-48 -66 -6 -64',silk[2],8);
+        line('M-125 -117Q-49 -70 -2 -68',silk[0],4);
+        flower(-66,-21,22,silk[0]+'bf',silk[2],.7);
+        flower(-96,-51,13,silk[1],silk[3],.2);
+      });
       const knot='M-179 4L-22 5Q11 29 -3 88Q22 140 -13 199Q-85 180 -177 192L-221 131Z';
       panel(knot,ramp(-178,88,2,120,silk[3],silk[1],silk[0],silk[2]),silk[3]);
       wash(knot,.48,material);
@@ -294,6 +317,16 @@
         line('M-151 96Q-72 175 -6 181M-77 37Q-23 54 -5 86',silk[0],3);
         flower(-47,132,25,silk[0]+'b8',silk[2],.7);
         flower(-22,153,14,silk[0]+'b8',silk[2],-.32);
+      });
+      const loop='M-174 -7Q-45 -68 -4 -45 Q15 -36 9 2Q11 33 -17 77Q-105 36 -179 78Z';
+      panel(loop,ramp(-90,-45,-51,67,silk[2],silk[0],silk[1],silk[2]),silk[3]);
+      wash(loop,.32,material);
+      within(loop,()=>{
+        fill('M-163 30Q-70 -11 5 18L10 -12Q-18 -36 -163 30Z',silk[3]+'55');
+        line('M-154 20Q-59 -26 9 -9',silk[0],4);
+        line('M-158 42Q-53 9 -13 61',silk[3]+'9e',2);
+        flower(-36,-22,16,silk[0],silk[2],.23);
+        flower(-68,-6,11,silk[0],silk[2],.91);
       });
       ctx.restore();
     }
@@ -333,7 +366,7 @@
         flower(282,110,44,'#fff5eaad',stamen,.45);
       }
       ctx.restore();
-      wash(spec.edge,night ? .16 : .11);
+      wash(body,night ? .16 : .11);
 
       ctx.save();
       ctx.translate(x,y);
@@ -368,7 +401,7 @@
       ctx.restore();
       if (scene==='sakura') {
         // The left and right ends of the leather harness slip behind the sleeve.
-        strap('M185 677C174 797 203 884 242 884S345 814 367 694',15,'#7b4950','#4e2e3b','#d69b90');
+        strap('M244 669C224 777 254 857 290 857S367 795 393 649',15,'#7b4950','#4e2e3b','#d69b90');
       }
       line('M'+(center-70)+' '+(base+22)+'q65 14 162 -5',ink+'80',2.4);
     }
@@ -381,7 +414,8 @@
       line('M303 1080Q288 1144 322 1313',shade[2],2.8);
     }
     function spaceBag() {
-      const bag='M572 620L655 642Q707 738 723 785Q755 819 751 871L778 1031Q789 1094 753 1110Q647 1146 564 1117Z';
+      strap('M506 456 Q614 480 654 687',37,'#35306d','#1a1b44','#847be1');
+      const bag='M572 620Q635 597 664 651 Q707 738 723 785Q755 819 751 871L778 1031Q789 1094 753 1110Q647 1146 564 1117Z';
       panel(bag,ramp(606,821,759,821,'#171b4d','#484481','#252953','#141346'),'#191233',4);
       within(bag,()=>{
         panel('M685 668Q740 774 749 880L718 894Q720 792 658 708Z','#413990','#22204e');
@@ -399,7 +433,7 @@
       fill('M162 732Q199 766 319 737Q283 770 261 891Q260 764 190 799Z','#6345be81');
       fill('M320 778Q397 782 565 660Q482 761 515 794L543 789Q403 891 382 954Q412 863 323 912Z','#34257571');
       fill('M346 975Q433 931 551 867L482 944Q514 1031 686 994L658 1092L350 1089Z','#30206887');
-      wash(spec.edge,.1);
+      wash(body,.1);
       panel('M310 931Q390 932 594 811L630 959Q524 1008 329 1000Z',
         ramp(337,910,628,940,'#c6b3f4','#7268d0','#4a4295'),ink);
       line('M343 961Q512 910 608 838',ink,18);
@@ -413,8 +447,8 @@
       line('M308 640Q243 828 287 1081','#262160',12);
       line('M308 640Q243 828 287 1081','#8feaff',6);
       line('M308 640Q243 828 287 1081','#d8f7ff',3,[2,5]);
-      strap('M181 636Q169 808 129 860',18,'#2e2e78','#131d54','#766abd');
-      strap('M391 639Q379 839 472 888Q555 934 678 845',23,'#242866','#1b174b','#7f73bd');
+      strap('M221 617Q211 771 173 848',18,'#2e2e78','#131d54','#766abd');
+      strap('M391 639Q382 811 463 866Q544 908 636 811',23,'#242866','#1b174b','#7f73bd');
       flower(335,827,30,'#e5d9ff8a','#6363a6',.32,4);
       flower(361,787,13,'#fff0ffb4','#7564c9',.15,4);
     }
@@ -426,21 +460,21 @@
       fill('M656 654Q651 878 412 1011L488 997L251 1155Q562 1096 680 1023Z','#6177a363');
       fill('M225 809Q313 815 441 711L330 813Q260 863 244 964Z','#ffffff91');
       fill('M383 1237Q673 1021 653 925L736 1311L344 1311Z','#6687a547');
-      wash(spec.edge,.08);
+      wash(body,.08);
       // Slanted pockets edged with piping and a white button placket.
       panel('M405 1112L624 959L640 1001Q571 1075 436 1144Z',
         ramp(498,1024,540,1086,'#9baaca','#e9eef5','#c9d1e6'),ink);
       line('M429 1125Q523 1077 631 982','#fff8ea',5);
       line('M254 718Q299 1014 244 1243M633 714Q577 931 673 1262',ink+'87',2.3);
-      panel('M177 659Q239 879 163 1320H260Q318 909 227 635Z',
+      panel('M220 659Q280 879 184 1320H281Q363 909 270 635Z',
         ramp(165,794,286,784,'#babfda','#f5f3f5','#f9f7f3','#cbd2df'),ink);
-      line('M194 658Q254 836 192 1312','#ffffffb6',4);
-      for(const [x,y] of [[223,780],[235,885],[235,990],[231,1098],[219,1205]]) {
+      line('M237 658Q297 836 219 1312','#ffffffb6',4);
+      for(const [x,y] of [[267,780],[278,885],[278,990],[269,1098],[247,1205]]) {
         stud(x,y,12,'#7a7190','#b0bdcd','#fffffb');
       }
-      strap('M356 672Q206 974 108 1128',18,'#453446','#1d192b','#bfb1af');
-      line('M268 827L294 841','#e9e6dd',5);
-      line('M265 838L291 852','#4c4558',4);
+      strap('M361 675Q277 944 149 1164',18,'#453446','#1d192b','#bfb1af');
+      line('M293 827L318 841','#e9e6dd',5);
+      line('M289 838L314 852','#4c4558',4);
     }
 
     function neon() {
@@ -450,7 +484,7 @@
       fill('M207 895L233 1051Q390 923 592 887Q492 821 633 786Q285 844 207 895Z','#0d124e90');
       fill('M640 763Q660 874 498 947L630 963L668 1056L706 880Z','#e843bf4f');
       fill('M216 882Q260 791 334 769Q255 785 158 804L127 857Z','#91f0fe5c');
-      wash(spec.edge,.12);
+      wash(body,.12);
       panel('M333 887L574 773L611 905L364 1010Z',ramp(381,828,494,929,mid,'#20205d','#251766'),ink);
       line('M350 903L585 797','#181436',17);
       line('M358 905L585 803','#f0a4fa',5);
@@ -462,11 +496,11 @@
         ramp(182,1014,674,1042,'#44438d','#343262','#151437'),ink);
       line('M118 1098Q347 1173 687 1073','#58d5fc',5);
       line('M91 1059Q323 1142 711 1038','#e875fa60',4);
-      const zip='M166 659Q198 811 185 1118';
+      const zip='M218 659Q251 811 233 1118';
       line(zip,'#171237',14);
       line(zip,'#65c4fb',4);
       line(zip,'#a3faff',2,[3,6]);
-      strap('M215 688Q92 859 123 1026',21,'#212443','#131732','#537db0');
+      strap('M255 688Q156 859 164 1026',21,'#212443','#131732','#537db0');
       // Specular flecks caught in the translucent raincoat.
       for(let i=0;i<58;i++) {
         const x=160+(i*157)%493,y=718+(i*67)%352;
@@ -475,7 +509,10 @@
     }
 
     function leatherBag() {
-      const bag='M548 643Q654 668 759 646L774 837L798 1011Q807 1086 769 1102Q644 1161 513 1110L535 889Z';
+      // Carry the shoulder strap around the back and over the rounded flap.
+      strap('M463 324C570 328 598 501 630 694',32,'#80522b','#4b2a15','#d59a55');
+      strap('M563 663C585 567 681 564 708 657',14,'#8b4e25','#4b2915','#f8c482');
+      const bag='M548 616Q615 587 717 617Q756 626 762 665L774 837L798 1011Q807 1086 769 1102Q644 1161 513 1110L535 889Z';
       panel(bag,ramp(532,890,804,850,'#41251a','#945b29','#c18336','#784425'),'#512815',4);
       within(bag,()=>{
         wash(bag,.31,fabricPattern(ctx,art,[669,606,62,58]));
@@ -483,7 +520,9 @@
           ramp(619,780,782,782,'#855228','#c28a3e','#8f5925'),'#542f17');
         line('M638 766Q640 908 654 1115','#5c3118',5);
         line('M657 769L685 1112','#dc975a',3,[5,5]);
-        panel('M587 645H794L788 760Q720 818 613 776Z',ramp(620,706,748,792,'#d69949','#8a5126'),'#4c2a19');
+        panel('M587 601Q749 588 784 656L788 760Q720 818 613 776Z',ramp(620,706,748,792,'#d69949','#8a5126'),'#4c2a19');
+        line('M586 636Q694 612 760 655','#e4ad60',4);
+        line('M594 641Q692 621 758 661','#603216',2,[4,5]);
         line('M648 779Q726 788 782 754','#ffc276',2,[5,5]);
         panel('M581 743L600 723L637 716L654 1119L549 1109Z','#6d4422','#502813');
         line('M602 765Q634 877 625 1140','#593015',3);
@@ -509,12 +548,12 @@
         line('M'+x+' 652q-13 131 24 315','#70482863',2);
         line('M'+(x+5)+' 652q-13 131 24 315','#fffcde7e',5);
       }
-      panel('M208 667Q219 851 248 970L292 963Q252 845 250 648Z',
+      panel('M250 667Q257 851 284 963L325 952Q293 842 290 648Z',
         ramp(209,790,275,779,'#dfbc98','#fce4c8','#dabc9b'),'#a78569',1.5);
-      for (const [x,y] of [[231,710],[236,777],[244,842],[255,905]]) {
+      for (const [x,y] of [[270,710],[277,777],[284,842],[293,905]]) {
         stud(x,y,9,'#926838','#eec17d','#fffbd2');
       }
-      wash(spec.edge,.083);
+      wash(body,.083);
       fill('M154 894Q234 925 299 912L248 904Q345 906 410 830Q375 894 548 844L559 911L484 933Q451 895 324 937L170 968Z','#8a4d2349');
       line('M185 856Q201 900 257 891M329 923Q473 888 539 857','#976443b3',2);
       panel('M131 948Q302 980 614 916L723 1312H84Z',
@@ -531,16 +570,23 @@
       panel('M154 928Q329 965 576 901L587 977Q394 1036 158 985Z',
         ramp(212,940,551,944,'#7d5432','#a66a38','#694029'),'#57331e');
       line('M157 940Q313 981 579 915M171 976Q352 1024 587 965','#e3ad6e',2,[4,5]);
-      const buckle='M235 948L295 952L295 995L235 992Z';
+      const buckle='M278 950L338 952L338 995L278 993Z';
       line(buckle,'#623c20',10);
       line(buckle,'#f3c872',5);
-      line('M219 972L258 973','#d69a51',4);
+      line('M258 972L301 973','#d69a51',4);
     }
 
     if (kimono[scene]) obiBow(kimono[scene]);
-    if (scene==='galaxy') spaceBag();
-    if (scene==='film') leatherBag();
-    const body=path(spec.edge);
+    // The little bags keep their buckles and straps on the same anchors.
+    if (scene==='galaxy' || scene==='film') {
+      const filmCase=scene==='film';
+      ctx.save();
+      ctx.translate(filmCase?525:554,filmCase?653:638);
+      ctx.scale(.78,.78);
+      ctx.translate(filmCase?-548:-572,filmCase?-643:-620);
+      if (filmCase) leatherBag(); else spaceBag();
+      ctx.restore();
+    }
     within(body,()=>{
       if (kimono[scene]) robe(kimono[scene]);
       else ({summer,galaxy,snow,neon,film})[scene]();

@@ -131,8 +131,64 @@ test('Studio offline workflow on phone and tablet', async t => {
   assert.equal(await count('.st-job'),1);
 
   await click('tab','ideas');
-  assert.equal(await count('.st-idea'),16);
+  assert.equal(await count('.st-idea'),76);
+  assert.equal(await page.$$eval('.st-idea [data-st=pose]',els=>new Set(els.map(e=>e.dataset.key)).size),76);
+  assert.equal(await page.evaluate(()=>classicPoses.filter(i=>i.cue && (i.art || i.people)).length),16);
   await snapshot('ideas');
+  await click('group','guides');
+  assert.equal(await count('.st-idea'),60);
+  const guideInfo=await page.evaluate(async()=>{
+    const cards=[...soloPoses,...scenePoses];
+    const pictures=[...document.querySelectorAll('.st-study')];
+    for (const img of pictures) img.loading='eager';
+    await Promise.all(pictures.map(img=>img.decode()));
+    return {
+      groups: Object.fromEntries(['单人','坐姿','动态','道具','双人','情绪'].map(g=>[g,cards.filter(i=>i.group===g).length])),
+      rendered:pictures.filter(img=>img.naturalWidth>0).length,
+      distinct:['id','title','action','composition','cue'].map(k=>new Set(cards.map(i=>i[k])).size),
+      bad:cards.filter(i=>!i.id.startsWith('pose-') || !i.cue || !i.action || !i.composition ||
+        i.people.length!==(i.group==='双人'?2:1) || i.people.some(coords=>coords.length<20 ||
+          !coords.slice(0,22).every(Number.isFinite)) || /NaN|undefined/.test(poseArt(i))).map(i=>i.id)
+    };
+  });
+  assert.deepEqual(guideInfo,{groups:{单人:10,坐姿:10,动态:10,道具:10,双人:10,情绪:10},
+    rendered:60,distinct:[60,60,60,60,60],bad:[]});
+  await snapshot('guides');
+  await click('pose','pose-standpeek');
+  await click('previous');
+  assert.match(await text('.st-pager'),/60 \/ 60/);
+  await click('following');
+  assert.match(await text('.st-pager'),/1 \/ 60/);
+  await click('mirror');
+  await click('following');
+  assert.equal(await count('.st-mirrored .st-guide-art'),1);
+  await close();
+  await click('pose','pose-scmask');
+  await snapshot('guide');
+  await click('favorite',null,'.st-pose');
+  await click('done',null,'.st-pose');
+  const cue=await text('.st-cue p');
+  await close();
+  await close();
+  await open('ideas');
+  await click('group','like');
+  assert.equal(await count('.st-idea'),1);
+  await click('pose','pose-scmask');
+  assert.equal(await text('.st-pose [data-st=done]'),'撤销已拍');
+  await click('done',null,'.st-pose');
+  await click('favorite',null,'.st-pose');
+  await close();
+  await click('group','guides');
+  const find=value=>page.$eval('.st-search input',(e,v)=>{
+    e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));
+  },value);
+  await find(cue);
+  assert.equal(await count('.st-idea'),1);
+  assert.match(await text('.st-idea'),/狐面揭晓/);
+  await find('');
+  await click('group','情绪');
+  assert.equal(await count('.st-idea'),10);
+  await click('group','');
   await click('pose','pose-jump');
   await click('mirror');
   assert.equal(await count('.st-mirrored svg'),1);
@@ -159,6 +215,11 @@ test('Studio offline workflow on phone and tablet', async t => {
   await page.setViewport(tablet);
   await open('ideas');
   await snapshot('tablet-ideas');
+  await click('group','guides');
+  await click('pose','pose-scheart');
+  await snapshot('tablet-guide');
+  await close();
+  await click('group','');
   await click('group','mine');
   await click('random');
   assert.match(await text('.st-guidance'),/停步回头/);
@@ -243,8 +304,17 @@ test('Studio offline workflow on phone and tablet', async t => {
   await open('jobs');
   await snapshot('small-jobs');
   await click('tab','ideas');
-  assert.equal(await count('.st-idea'),8);
+  assert.equal(await count('.st-idea'),68);
+  assert.equal(await count('.st-study'),68);
   await snapshot('small-ideas');
+  await click('group','todo');
+  await click('pose','pose-standpeek');
+  await snapshot('small-guide');
+  await click('done',null,'.st-pose');
+  await click('following');
+  assert.match(await text('.st-modal-head'),/长椅并膝/);
+  await close();
+  await click('group','');
   await click('pose','pose-highfive');
   await snapshot('small-pose');
   await page.keyboard.press('Escape');

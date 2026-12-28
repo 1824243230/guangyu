@@ -5,10 +5,10 @@
   'use strict';
   const rad = Math.PI / 180;
   const shoulders = {
-    summer:   [[280,506],[467,503]], sakura:   [[279,501],[538,510]],
-    galaxy:   [[247,486],[511,512]], festival: [[293,511],[506,522]],
-    snow:     [[252,486],[557,502]], maple:    [[215,466],[444,490]],
-    neon:     [[234,496],[477,514]], film:     [[266,481],[503,473]]
+    summer:   [[303,511],[452,506]], sakura:   [[300,514],[508,520]],
+    galaxy:   [[267,496],[486,509]], festival: [[310,521],[487,526]],
+    snow:     [[282,495],[525,511]], maple:    [[236,475],[427,496]],
+    neon:     [[254,505],[458,516]], film:     [[287,490],[478,481]]
   };
   window.armPose = (scene,coat,hands,ready,lean,point,farTuck,nearTuck,swing) => {
     const k = Math.hypot(coat[0],coat[1]);
@@ -40,7 +40,7 @@
       // elbow settles later, under the lens, as the wrists level the camera.
       // Leave room for the thick winter coat under the raised forearm.
       const farBend = scene==='snow' ? -.65-.09*tuck : -.59+(front ? .27 : .29)*tuck;
-      const px = near ? -.32+.15*tuck : farBend;
+      const px = near ? -.39+.22*tuck : farBend;
       const pz = near ? .09 : -.1-.25*tuck;
       const dot = (px*dx+dy+pz*dz)/d2;
       const ax=px-dot*dx, ay=1-dot*dy, az=pz-dot*dz;
@@ -67,14 +67,14 @@
   };
   const cloth = {
     // Rim, highlight, local colour, shadow, line, half-width, exposed wrist.
-    summer:['#fffef2','#fffaff','#d3dbf1','#8c99c2','#515279',102,0],
-    sakura:['#fff6d7','#ffd0cb','#ee9dab','#c26980','#8d3d52',107,66],
-    galaxy:['#fff3ff','#dcd5ff','#9188ec','#514bb0','#25235d',94,6],
-    festival:['#ffc786','#555494','#252973','#151743','#190d38',99,68],
-    snow:['#fff9ec','#fdf6f4','#d9dbe8','#a8a8c1','#6c6984',103,10],
-    maple:['#fff5c4','#ffbb6b','#bf5723','#822b17','#722815',93,55],
-    neon:['#8fefff','#998fe0','#494d94','#2c225a','#161635',98,9],
-    film:['#fff6d5','#ffedce','#dab99e','#a4795c','#6b432f',91,34]
+    summer:['#fffef2','#fffaff','#d3dbf1','#8c99c2','#515279',86,0],
+    sakura:['#fff6d7','#ffd0cb','#ee9dab','#c26980','#8d3d52',87,66],
+    galaxy:['#fff3ff','#dcd5ff','#9188ec','#514bb0','#25235d',79,6],
+    festival:['#ffc786','#555494','#252973','#151743','#190d38',84,68],
+    snow:['#fff9ec','#fdf6f4','#d9dbe8','#a8a8c1','#6c6984',85,10],
+    maple:['#fff5c4','#ffbb6b','#bf5723','#822b17','#722815',80,55],
+    neon:['#8fefff','#998fe0','#494d94','#2c225a','#161635',80,9],
+    film:['#fff6d5','#ffedce','#dab99e','#a4795c','#6b432f',77,34]
   };
 
   // Small samples from the same coat preserve the weave, embroidery and
@@ -152,10 +152,10 @@
   // Its peak follows the torso rather than rotating around with the elbow.
   // Front shoulder peak and rear collar attachment in the illustrated coat.
   const seams = {
-    summer:   [[452,438],[446,414]], sakura:   [[546,452],[465,413]],
-    galaxy:   [[507,460],[350,419]], festival: [[497,468],[452,426]],
-    snow:     [[569,444],[342,426]], maple:    [[444,429],[343,397]],
-    neon:     [[485,452],[363,409]], film:     [[501,420],[369,411]]
+    summer:   [[444,441],[446,437]], sakura:   [[514,451],[465,434]],
+    galaxy:   [[490,454],[350,419]], festival: [[485,461],[452,426]],
+    snow:     [[538,448],[342,426]], maple:    [[432,433],[343,397]],
+    neon:     [[463,450],[363,409]], film:     [[477,421],[369,411]]
   };
   function upperEdge(scene,arm,rot,L,w,end,short) {
     const [sx,sy]=shoulders[scene][arm.near];
@@ -177,8 +177,10 @@
       edge.bezierCurveTo(outside,L*.39,end+4,L*.77,end,L);
     } else {
       // Continue behind the neck so the two pieces still overlap at full lift.
-      edge.bezierCurveTo(-w*1.09,L*.45,...local(-w*1.35,-27),...local(-18,-38));
-      edge.bezierCurveTo(...local(18,-45),...local(dx-67,dy+38),...local(dx,dy));
+      const relaxed=scene==='summer'||scene==='sakura';
+      const cap=relaxed ? -24 : -38;
+      edge.bezierCurveTo(-w*1.09,L*.45,...local(-w*1.35,cap+11),...local(-18,cap));
+      edge.bezierCurveTo(...local(18,cap-7),...local(dx-67,dy+38),...local(dx,dy));
       edge.bezierCurveTo(...local(dx+15,61),w*.85,L*.61,end,L);
     }
     if (short) edge.quadraticCurveTo(0,L-34,-end,L);
@@ -198,8 +200,8 @@
     return ink;
   }
   function bare(ctx,arm,colors,L,rot,upper=false) {
-    const r=upper ? (arm.near?63:56) : arm.r;
-    const end=arm.near?45:40;
+    const r=upper ? (arm.near?54:49) : arm.r;
+    const end=arm.near?39:36;
     const a=upper ? 0 : arm.angle-rot;
     const x=r*Math.cos(a), y=r*Math.sin(a);
     const h=upper?0:Math.min(L*.25,61);
@@ -235,7 +237,7 @@
     if (!arm.near) fill(ctx,path,colors[4]+'19');
     if (upper) {
       // Cast the short sleeve's shadow down the upper arm.
-      const hem=L*.49;
+      const hem=L*.455;
       fill(ctx,`M-91 0H90V${hem+17}Q5 ${hem-24} -95 ${hem+19}Z`,colors[4]+'48');
     } else {
       ctx.save();
@@ -273,12 +275,12 @@
     const w=t[5]*(lower ? (near ? .78:.65) : (near ? .94:.81));
     // One common bend radius keeps the two halves tangent at the elbow.
     const hem=t[5]*(near ? .68:.58);
-    const drop=silk&&lower ? 51 : 0;
+    const drop=silk&&lower ? 40 : 0;
     const edge=lower ? new Path2D() : upperEdge(scene,arm,rotation,L,w,hem,false);
     if (lower) {
       const span=L-start;
       edge.moveTo(-cuff,start);
-      edge.bezierCurveTo(-cuff-6,start+15,-w-10,start+.25*span,-w,start+.44*span);
+      edge.bezierCurveTo(-cuff-6,start+15,-w-6,start+.25*span,-w,start+.44*span);
       if (silk) {
         edge.bezierCurveTo(-w+4,start+.71*span,-w-11,L+14,-w+3,L+drop);
         edge.bezierCurveTo(-w+21,L+drop+63,hem,L+hem*1.25,hem,L);
@@ -376,7 +378,7 @@
   }
 
   function shortSleeve(ctx,arm,L,rot,t) {
-    const hem=L*.49, w=arm.near?89:74;
+    const hem=L*.455, w=t[5]*(arm.near ? .885 : .75);
     const edge=upperEdge('summer',arm,rot,hem,w,w,true);
     ctx.save();
     if (arm.near) {
@@ -438,7 +440,7 @@
         const start = t[6]+(silk?10*(1-arm.ready):0);
         bare(ctx,arm,body,L,angle);
         if (scene!=='summer') {
-          const opening = Math.max(arm.r+13,w*(silk ? .71 : .62));
+          const opening = Math.max(arm.r+9,w*(silk ? .71 : .62));
           sleeve(ctx,scene,arm,L,angle,start+12,opening,t,fabric,true,silk);
           const half=88*opening/72;
           ctx.drawImage(cuffs[arm.near],-half,start-38,2*half,128);

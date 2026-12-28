@@ -560,6 +560,129 @@ test('both elbows bend inside the cover with continuous shoulders, wrists and a 
   assert.deepEqual(results,[]);
 });
 
+test('the fitted costumes keep a continuous torso and a stable waist through the lift', async t => {
+  const page=await open(t,true);
+  const failures=await page.evaluate(async()=>{
+    // Rounded upper bounds measured in 1.4.8, in the coat's own coordinates.
+    // Each pair is the average opaque width at the waist (930–989) and
+    // across the full upper body (530–999), including the moving sleeves.
+    const previous={
+      summer:[342,502], sakura:[470,659], galaxy:[603,648], festival:[452,642],
+      snow:[475,640], maple:[425,528], neon:[496,600], film:[580,660]
+    };
+    const canvas=document.createElement('canvas');
+    canvas.width=972; canvas.height=470;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const issues=new Set();
+    for (const scene of Object.keys(heroPortrait)) {
+      const image=new Image();
+      image.src='assets/'+({summer:'hero',festival:'night'}[scene]||scene)+'.webp';
+      await image.decode();
+      const rig=createStage(scene);
+      const [oldWaist,oldBody]=previous[scene];
+      const waists=[];
+      for (const age of [0,.37,.55,.74,photoTiming.click,1.53,1.72,2.2,2.8]) {
+        const p=rig.prepare(.8+age,age);
+        // Cancel camera framing and torso lean so a smaller rendering of the
+        // entire character cannot masquerade as a change to the clothing.
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.save();
+        ctx.translate(0,-530);
+        const m=new DOMMatrix(p.coat).inverse();
+        ctx.transform(m.a,m.b,m.c,m.d,m.e,m.f);
+        rig.actor(ctx,p,false);
+        ctx.restore();
+        const data=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        let body=0, waist=0;
+        for (let y=530,i=3;y<1000;y++) {
+          let width=0;
+          for (let x=0;x<canvas.width;x++,i+=4) {
+            if (data[i]>145) width++;
+            // Keep the interior opaque across the join with the lower panel.
+            // Outer bows, bags and sleeves can move independently of it.
+            if (y>=600 && x>=285 && x<465 && data[i]<210)
+              issues.add(scene+' gap in the garment at '+age);
+          }
+          body+=width;
+          if (y>=930 && y<990) waist+=width;
+        }
+        waists.push(waist/60);
+        if (body/canvas.height>oldBody*.98)
+          issues.add(scene+' upper body too wide at '+age);
+      }
+      const widest=Math.max(...waists);
+      const layered=['galaxy','snow','film'].includes(scene);
+      if (widest>oldWaist*(layered ? .97 : .95)) issues.add(scene+' waist too wide');
+      if (widest-Math.min(...waists)>oldWaist*.04) issues.add(scene+' unstable waist');
+      rig.release();
+    }
+    return [...issues];
+  });
+  assert.deepEqual(failures,[]);
+});
+
+test('chin, neck and collar remain connected throughout both shutter gestures', async t => {
+  const page=await open(t,true);
+  const failures=await page.evaluate(async()=>{
+    // Probe the actual transparent character, including the seam under the
+    // ear where a correct pivot alone cannot rule out a hole in the layers.
+    const canvas=document.createElement('canvas');
+    canvas.width=180; canvas.height=180;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const bands={
+      summer:[423,514,326,430], sakura:[443,529,317,439],
+      galaxy:[366,446,290,412], festival:[428,521,305,442],
+      snow:[412,494,301,393], maple:[336,410,268,402],
+      neon:[359,446,303,407], film:[394,461,291,391]
+    };
+    const gaps=[];
+    for (const [scene,[x,right,y,bottom]] of Object.entries(bands)) {
+      const img=new Image();
+      img.src='assets/'+({summer:'hero',festival:'night'}[scene]||scene)+'.webp';
+      await img.decode();
+      const rig=createStage(scene);
+      for (const take of [0,1]) {
+        const throat=[], base=[];
+        for (const age of [0,.32,.61,.78,photoTiming.click,1.48,1.66,1.82,2.11,2.63,2.91]) {
+          const p=rig.prepare(.8+age+take*4,age,undefined,take);
+          ctx.clearRect(0,0,180,180);
+          ctx.save();
+          ctx.translate(20-x,-y);
+          const m=new DOMMatrix(p.coat).inverse();
+          ctx.transform(m.a,m.b,m.c,m.d,m.e,m.f);
+          rig.actor(ctx,p,false);
+          ctx.restore();
+          if (scene==='summer' || scene==='sakura') {
+            // Integrating alpha measures subpixel changes at the front edge.
+            // In the old mask this contour was fixed to the coat throughout.
+            const coverage=row=>{
+              const strip=ctx.getImageData(0,row-y,20,1).data;
+              let covered=0;
+              for (let i=3;i<strip.length;i+=4) covered+=strip[i]/255;
+              return covered;
+            };
+            throat.push(coverage(388));
+            base.push(coverage(408));
+          }
+          const w=right-x, pixels=ctx.getImageData(20,0,w,bottom-y).data;
+          for (let i=3;i<pixels.length;i+=4) {
+            if (pixels[i]>=210) continue;
+            const u=(i-3)/4;
+            gaps.push([scene,take,age,x+u%w,y+Math.floor(u/w)]);
+            break;
+          }
+        }
+        const range=values=>Math.max(...values)-Math.min(...values);
+        if (throat.length && (range(throat)<.45 || range(base)>1))
+          gaps.push([scene,take,'neck motion at jaw and collar',range(throat),range(base)]);
+      }
+      rig.release();
+    }
+    return gaps;
+  });
+  assert.deepEqual(failures,[]);
+});
+
 test('both sleeves stay attached to the collar and the far arm remains visible behind the grip', async t => {
   const page = await open(t,true);
   const failures = await page.evaluate(async () => {

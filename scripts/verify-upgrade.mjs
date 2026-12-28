@@ -77,6 +77,18 @@ try {
     document.querySelector('[data-like=s1]').click();
     return album.id;
   });
+  const supportsPoses=await page.evaluate(()=>typeof window.studio?.open==='function');
+  const oldPose='.st-idea [data-key=pose-jump]';
+  if (supportsPoses) {
+    await page.evaluate(()=>studio.open('ideas'));
+    await page.waitForSelector(oldPose);
+    for (const action of ['favorite','done']) {
+      const control=oldPose+'[data-st='+action+']';
+      await page.locator(control).click();
+      await page.waitForSelector(control+'[aria-pressed=true]');
+    }
+    await page.evaluate(()=>studio.back());
+  }
   bundle = latest;
   await page.reload();
   await page.waitForSelector('.open-card');
@@ -88,6 +100,14 @@ try {
   }), [id,'跨版本测试','旧相册',true,'private','festival','true']);
   if (supportsCards) assert.equal(await page.evaluate(()=>photoCard.name()), '旧名片');
   console.log('Verified album, tags, original, favorite, theme and any existing card after asset upgrade');
+  if (supportsPoses) {
+    await page.evaluate(()=>studio.open('ideas'));
+    await page.waitForSelector(oldPose);
+    assert.equal(await page.$$eval(oldPose+'[aria-pressed=true]',els=>els.length),2);
+    assert.equal(await page.$$eval('.st-idea',els=>els.length),76);
+    await page.evaluate(()=>studio.back());
+    console.log('Verified pose favorites and completed marks survived the upgrade');
+  }
 
   await page.locator('[data-album=s1]').click();
   await page.click('[data-action=manage]');

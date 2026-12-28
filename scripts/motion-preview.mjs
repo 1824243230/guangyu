@@ -100,8 +100,8 @@ try {
   await browser.close();
 }
 
-// Use the app's actual character layers side by side to review wrist contact
-// and elbow clearance for a short sleeve, a yukata and a winter coat.
+// Use the app's actual character layers side by side to review jaw contact
+// and collar alignment for a short sleeve, a yukata and a winter coat.
 async function setupPortraits(width,height) {
   const c=document.createElement('canvas');
   c.width=width;
@@ -111,7 +111,7 @@ async function setupPortraits(width,height) {
   c.style.cssText='position:fixed;left:0;top:0';
   const ctx=c.getContext('2d',{alpha:false});
   const cast=[];
-  for (const [scene,file,x] of [['summer','hero',58],['festival','night',90],['snow','snow',70]]) {
+  for (const [scene,file,x] of [['summer','hero',58],['sakura','sakura',80],['snow','snow',70]]) {
     const img=new Image();
     img.src='assets/'+file+'.webp';
     await img.decode();

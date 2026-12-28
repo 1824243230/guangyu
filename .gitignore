@@ -6,5 +6,11 @@ dist/preview/*
 !dist/preview/themes*.mp4
 !dist/preview/shutter.webp
 !dist/preview/shoulders.jpg
+!dist/preview/necklines.jpg
+!dist/preview/silhouettes.jpg
+!dist/preview/neck-detail.jpg
+!dist/preview/pose-library.jpg
+!dist/preview/phone-guides.png
+!dist/preview/tablet-pose.png
 node_modules/
 *.log

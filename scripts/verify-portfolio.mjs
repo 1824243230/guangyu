@@ -81,9 +81,19 @@ async function examine({page,click,back,wait,shot}) {
   await click('[data-action=ideas]');
   await wait('[data-st=pose]');
   await shot('ideas');
-  await click('[data-st=pose]');
+  await click('[data-st=group][data-key=guides]');
+  assert.equal(await page.$$eval('.st-study',els=>els.length),60);
+  await shot('guides');
+  const phone=await page.evaluate(()=>innerWidth<720);
+  await click('[data-st=pose][data-key='+(phone?'pose-scmask':'pose-scheart')+']');
+  await wait('.st-pose .st-guide-art');
   await shot('pose');
   await back();
+  for (const action of ['favorite','done']) {
+    const control='[data-st='+action+'][data-key=pose-scmask]';
+    if (phone) await click(control);
+    await wait(control+'[aria-pressed=true]');
+  }
   await click('[data-st=tab][data-key=jobs]');
   await wait('.st-job');
   await shot('jobs');

@@ -78,18 +78,6 @@
     }
   }
 
-  // Neck continues into the head joint, with a small shadow below the jaw.
-  const neck = {
-    summer:'M390 318L520 252L531 354Q492 346 411 393Z',
-    sakura:'M406 308L521 251L543 345Q483 354 431 392Z',
-    galaxy:'M324 248L457 245L461 324L347 339Z',
-    festival:'M368 298L526 260L538 352L409 371Z',
-    snow:'M351 311L508 236L576 266L553 321L354 389Z',
-    maple:'M283 261L401 211L430 305L314 333Z',
-    neon:'M314 272L452 246L480 334L339 361Z',
-    film:'M365 301L459 223L484 326L389 358Z'
-  };
-
   // The front of the costume behind the raised wrists, sampled from the
   // uninterrupted material on the same garment.
   const fabric = {
@@ -152,9 +140,6 @@
     window.finishCostume(scene,shirt,source.canvas);
     shirt.globalCompositeOperation = 'destination-in';
     shirt.fill(torso.edge,'evenodd');
-    shirt.globalCompositeOperation = 'destination-over';
-    shirt.fillStyle = scene === 'snow' ? head.hair : head.skin;
-    shirt.fill(new Path2D(neck[scene]));
     shirt.globalCompositeOperation = 'source-over';
     window.finishWaist(scene,shirt,source.canvas);
 
@@ -213,12 +198,12 @@
   // Weight shifts from the hips to the shoulders. The head meets the
   // finder a little after the grip levels and lifts away before it drops.
   const leanTrack = track(
-    0,0,.06,.43,.75,.94,1.02,1.05,1,1,
+    0,0,.06,.30,.56,.74,.87,.98,1,1,
     1,1,1,1,.95,.79,.61,.40,.21,.055,
     -.04,-.06,-.03);
   const dropTrack = track(
-    0,0,16,27,19,6,-4,-2,4,4,
-    4,4,4,4,0,-7,-4,2,9,12,
+    0,0,16,27,19,7,-1,3,11,11,
+    11,11,11,11,5,-5,-4,2,9,12,
     6,0,-2);
   const chinTrack = track(
     0,0,-.21,.09,.24,.49,.79,1.10,1,1,
@@ -247,6 +232,12 @@
     0,0,.32,.78,1.17,.35,-.44,-.12,.29,.6,
     .31,.03,0,0,0,-.07,-.35,-.77,-1,-.60,
     .1,.59,.3,-.05,-.17,-.07);
+  // After the shutter closes, the weight comes off the front foot before the
+  // elbows settle. The smaller second movement softens the return to idle.
+  const reboundTrack = track(
+    0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,.05,.33,.82,1,.84,
+    .35,-.09,-.16,-.03);
   // Hair tips and cloth have different inertia after a change of direction.
   const hairTrack = track(
     0,0,.28,.96,.42,-.65,-.28,.40,.72,.18,
@@ -254,7 +245,7 @@
     -.27,-.23,.39,.52,.1,-.17,-.11);
 
   const hips = [400,1000];
-  const atFinder = {angle:-5.5,x:16,y:4};
+  const atFinder = {angle:-6.5,x:5,y:dropTrack(click)};
 
   function pose(scene,time,age,frame=framing,take=0) {
     const [headScale,gripScale,restX,restY] = proportions[scene];
@@ -283,21 +274,24 @@
     const ready = liftTrack(beat-.04*(1-step(.60,.95,beat)));
     const lean = leanTrack(beat), rollIn=rollTrack(beat);
     const cloth = sleeveTrack(beat);
+    const rebound = reboundTrack(beat)*(.7+.3*joy);
     const free = 1-phase(.12,.72,1.45,2.37);
     const breath = free*Math.sin(1.89*t+.25*Math.sin(t*.74));
     const turn = free*Math.sin(1.24*t+.29*Math.sin(t*1.71));
     const tilt = nod > -10
       ? 4.25*Math.sin(1.56*t+.43*Math.sin(t*1.1))+Math.sin(t*2.45)
       : 3.8*Math.sin(1.32*t-.46)+1.15*Math.sin(2.15*t+.4);
-    const coat = joint(frame,hips,2.2*turn+atFinder.angle*lean,
-      5*turn+atFinder.x*lean,-11*breath+dropTrack(beat));
+    // A slight forward stance keeps the weight over the supporting hip.
+    // At the finder both the stance and the little recovery step are zero.
+    const coat = joint(frame,hips,2.5*turn-2.8*free+atFinder.angle*lean+1.65*rebound,
+      6*turn+11*free+atFinder.x*lean,-11*breath+dropTrack(beat)-14*rebound);
     const neck = headShapes[scene].pivot;
     // The nod leads the laugh and settles later than the eyelids.
     const dip = alternate ? 0 : phase(1.77,1.99,2.04,2.32);
-    const reaction = joy*(4.3*smile-3.6*dip)+3*wink;
-    const head = joint(coat,neck,free*tilt+nod*chinTrack(beat)+reaction,0,0,headScale);
-    const loose = joint(coat,[193,520],6.8+2*free*Math.sin(t*1.45),
-      restX+5*breath,restY-10*free*Math.sin(t*1.86),1+.016*breath);
+    const reaction = joy*(4.6*smile-3.9*dip)+3.4*wink;
+    const head = joint(coat,neck,free*(tilt+1.5)+nod*chinTrack(beat)+reaction,0,0,headScale);
+    const loose = joint(coat,[193,520],6.8+2*free*Math.sin(t*1.45)-1.6*rebound,
+      restX+5*breath+7*free,restY-10*free*Math.sin(t*1.86)+9*rebound,1+.016*breath);
     const {finder,eyes} = heroPortrait[scene];
     const [fx,fy,roll] = finder;
     const [x,y] = point(loose,fx,fy);
@@ -341,8 +335,8 @@
     ctx.restore();
   }
   const straps = {
-    summer:[303,455,271,606,'#374a61'], sakura:[323,451,393,643,'#6f4342'],
-    festival:[315,464,251,645,'#352234'], film:[295,454,457,536,'#71462c']
+    summer:[303,455,303,604,'#374a61'], sakura:[323,451,393,643,'#6f4342'],
+    festival:[315,464,268,645,'#352234'], film:[295,454,457,536,'#71462c']
   };
   function point([a,b,c,d,x,y],u,v) { return [a*u+c*v+x,b*u+d*v+y]; }
   function strap(ctx,scene,pose) {
@@ -372,6 +366,7 @@
     const small = Math.hypot(base.a,base.b)*Math.hypot(pose.coat[0],pose.coat[1]) < .53;
     for (let i=set.tails.length-1;i>=0;i--) layer(ctx,set.tails[i],pose.tails[i],small);
     set.arms.upper(ctx,pose.arms[0]);
+    drawNeck(ctx,scene,pose);
     layer(ctx,set.coat,pose.coat,small);
     // These straps disappear under the moving sleeve on the way to the bag.
     const underSleeve=scene==='film'||scene==='sakura';
