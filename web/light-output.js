@@ -117,7 +117,7 @@
         controls.dark(true);
       } else {
         lastTap=Date.now();
-        if (!locked||dark) showBar(hud.hidden);
+        if (!locked) showBar(hud.hidden);
       }
     }
     canvas.addEventListener('pointerup',release);

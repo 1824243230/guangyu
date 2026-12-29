@@ -226,3 +226,16 @@ test('Backgrounding the controller ends synchronized output on both devices and 
     assert.equal(await page.$eval('.lt-actions [data-l=start]',n=>n.textContent),'全屏补光');
   }
 });
+
+test('A rejected blackout command disconnects the lamp instead of reporting a successful blackout',async t=>{
+  const {phone,tablet}=await openPair(t);
+  await phone.click('[data-l=start]');
+  await tablet.lit();
+  // The native session can close between the last state poll and this tap.
+  await phone.page.evaluate(()=>{GuangyuLight.send=()=>false;});
+  await phone.click('.lt-actions [data-l=dark]');
+  assert.equal(await phone.page.$eval('.lt-channel',n=>n.hidden),true);
+  assert.equal(await phone.page.$eval('[data-l=start]',n=>n.textContent),'全屏补光');
+  await tablet.idle();
+  await tablet.page.waitForSelector('.lt-channel[hidden]');
+});

@@ -37,6 +37,7 @@
   function pixels(canvas) {
     return canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height);
   }
+  // LUT and built-in recipe swatches are synchronous and have no creative pass.
   function apply(canvas, settings) {
     const image = pixels(canvas);
     GYColor.apply(image, settings);
@@ -47,26 +48,32 @@
   // One in-flight preview and one pending update. Closing terminates the worker
   // and releases its memory, even during an expensive render.
   function renderer() {
-    let worker, pending, closed = false;
+    let worker, pending, inline, closed = false;
     function terminate() {
       if (worker) worker.terminate();
       worker = null;
       pending?.(null);
     }
-    // The worker may fail to load while the first photo is still decoding.
-    try {
-      worker = new Worker('develop-worker.js');
-      worker.onerror = event => { event.preventDefault(); terminate(); };
-      worker.onmessageerror = terminate;
-      worker.onmessage = event => pending?.(event.data);
-    } catch { /* Older WebViews use the same engine inline. */ }
+    function startWorker() {
+      try {
+        const current = worker = new Worker('develop-worker.js');
+        current.onerror = event => { event.preventDefault(); if (worker===current) terminate(); };
+        current.onmessageerror = () => { if (worker===current) terminate(); };
+        current.onmessage = event => { if (worker===current) pending?.(event.data); };
+      } catch { /* Older WebViews use the same engine inline. */ }
+    }
+    startWorker();
     async function run(canvas, settings) {
       if (closed) throw new Error('修图已结束');
       if (pending) throw new Error('请等待上一张处理完成');
       if (worker) {
         const image = pixels(canvas);
         const result = await new Promise(resolve => {
-          const timer = setTimeout(terminate, 45000);
+          const timer = setTimeout(()=>{
+            pending?.({error:'处理超时，请尝试较小的导出尺寸'});
+            terminate();
+            if (!closed) startWorker();
+          }, 45000);
           pending = value => {
             clearTimeout(timer);
             pending = null;
@@ -75,10 +82,16 @@
           try { worker.postMessage({image,settings},[image.data.buffer]); }
           catch { terminate(); }
         });
+        if (result?.error) throw new Error(result.error);
         if (result) return result;
       }
       if (closed) throw new Error('修图已结束');
-      return apply(canvas, settings);
+      if (!inline) inline = GYCreative.create();
+      const image = pixels(canvas);
+      GYColor.apply(image, settings);
+      await inline.apply(image, settings);
+      GYOptics.apply(image, settings);
+      return image;
     }
     return {run, close() { closed = true; terminate(); }};
   }

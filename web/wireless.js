@@ -85,7 +85,7 @@
     let running = false, starting = false, reading = false, sending = false, scanning = false;
     let timer, serial = 0, destination, received = [], duplicates = 0, target;
     let addr = [], items = [], skipped = 0, problem = null;
-    let session = null, liveFrame;
+    let session = null, liveFrame, sendSummary;
     const title = '无线传图 · ' + date;
     destination = albums.find(a => a.publish === 'private' && a.title === title && a.tags.includes('无线传图'));
     const sessionMode = () => mode === 'camera';
@@ -119,7 +119,8 @@
       if (remote) return remote.visibility();
       if (!document.hidden || !running && !sending && !starting) return;
       stop();
-      if (!sending && !reading) showReceiver();
+      if (sending) return message('已暂停发送。' + sendSummary() + '未确认的照片已保留选择，请核对后再同步。');
+      if (!reading) showReceiver();
       message('已暂停传图，请保持光屿在前台。已收到的原图保留在本机。');
     }
     function tabs() {
@@ -479,7 +480,11 @@
         $('#lan-progress').hidden = enabled;
       };
       toggle(false);
-      let sent = 0, same = 0, unsupported = 0;
+      let sent = 0, same = 0, unsupported = 0, missing = 0, changed = 0;
+      sendSummary = () => `对方接收箱已确认收到 ${sent} 张，跳过重复 ${same} 张。` +
+        (missing ? `本机原图缺失或为空 ${missing} 张。` : '') +
+        (changed ? `本机原图校验失败 ${changed} 张。` : '') +
+        (unsupported ? `格式或大小不支持 ${unsupported} 张。` : '');
       const progress = $('#lan-progress');
       progress.max = list.length;
       progress.value = 0;
@@ -487,9 +492,14 @@
         for (const [i,p] of list.entries()) {
           if (turn !== serial) return;
           message('正在同步 ' + (i+1) + ' / ' + list.length + ' · ' + p.name);
-          const file = await library.full(p.id);
+          const file = await library.full(p.id,{allowMissing:true});
           if (turn !== serial) return;
-          if (!file.size || file.size > sizeLimit || file.type && !/^image\/(jpe?g|png|webp)$/i.test(file.type)) {
+          if (!file?.size) {
+            missing++;
+            progress.value = i+1;
+            continue;
+          }
+          if (file.size > sizeLimit || file.type && !/^image\/(jpe?g|png|webp)$/i.test(file.type)) {
             unsupported++;
             progress.value = i+1;
             continue;
@@ -503,22 +513,25 @@
             if (!bridge.append(data)) throw new Error('暂存原图失败，请检查本机空间');
             progress.value = i + 0.5 * Math.min(1,(off+block)/file.size);
           }
-          const added = await call('send',{ip,fingerprint:fp,pin,name:p.name});
+          const added = await call('send',{ip,fingerprint:fp,pin,name:p.name,receivedHash:p.receivedHash});
           if (turn !== serial) return;
-          if (added) sent++;
-          else same++;
           progress.value = i+1;
+          if (added === 'changed') { changed++; continue; }
+          if (added === true) sent++;
+          else if (added === false) same++;
+          else throw new Error('未收到有效的传输确认');
           selected.delete(p.id);
           $('.lan-grid').children[source.photos.indexOf(p)].setAttribute('aria-pressed','false');
           selectionSummary();
         }
-        message(`对方接收箱已收到 ${sent} 张，跳过重复 ${same} 张。` +
-          (unsupported ? `有 ${unsupported} 张格式或大小不支持，已保留选择。` : '请在接收端确认入库。'), !!unsupported);
+        const incomplete = missing + changed + unsupported;
+        message(sendSummary() + (incomplete ? '未发送的照片已保留选择，请检查本机原图。' : '请在接收端确认入库。'), !!incomplete);
       } catch (error) {
-        if (turn === serial) message(error.message + '。未完成的照片已保留选择，可再次同步。',true);
+        if (turn === serial) message(error.message + '。' + sendSummary() + '未确认的照片已保留选择，请核对后再同步。',true);
       } finally {
         if (turn === serial) bridge.stop();
         sending = false;
+        sendSummary = null;
         tabs();
         toggle(true);
         selectionSummary();
@@ -552,13 +565,16 @@
         photos:received,index:Number(frame),isLiked,toggleLike,onEdit,
         onLive:fn=>{ liveFrame=fn; },onClose:()=>{ liveFrame=null; }
       });
-      if (lan === 'stop' || lan === 'cancel') {
+      if (lan === 'cancel') {
+        if (!sending) return;
         stop();
-        if (lan === 'stop') {
-          showReceiver();
-          await refresh();
-        }
-        return message(lan === 'stop'?'已停止接收，临时密码失效。':'已取消，未完成的照片可重新同步。');
+        return message('已取消发送。' + sendSummary() + '未确认的照片已保留选择，请核对后再同步。');
+      }
+      if (lan === 'stop') {
+        stop();
+        showReceiver();
+        await refresh();
+        return message('已停止接收，临时密码失效。');
       }
       if (starting || sending || reading || scanning) return;
       if (next) return switchMode(next);

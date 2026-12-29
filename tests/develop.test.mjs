@@ -12,7 +12,7 @@ const executablePath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTAB
 const web = await realpath(new URL('../web/', import.meta.url));
 const types = {
   '.html':'text/html', '.js':'application/javascript', '.css':'text/css', '.svg':'image/svg+xml',
-  '.webp':'image/webp', '.woff2':'font/woff2', '.png':'image/png'
+  '.webp':'image/webp', '.woff2':'font/woff2', '.png':'image/png', '.wasm':'application/wasm'
 };
 // Serve real same-origin scripts so the worker and its importScripts run in Chromium.
 const server = createServer(async (req, res) => {
@@ -61,6 +61,24 @@ async function openApp(t, width) {
       let hash = 0;
       for (let i = 0; i < bytes.length; i += 113) hash = Math.imul(31, hash) + bytes[i] | 0;
       return hash;
+    };
+    // The sample photo fits the full preview, so compare decoded JPEG bytes at the same scale.
+    window.compareJpeg = async file => {
+      const image = await createImageBitmap(file);
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      image.close();
+      const pixels = c => c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const decoded = pixels(canvas);
+      const deviation = selector => {
+        const preview = pixels(document.querySelector(selector));
+        let error = 0;
+        for (let i = 0; i < decoded.length; i += 37) error += Math.abs(decoded[i] - preview[i]);
+        return error * 37 / decoded.length;
+      };
+      return {size:[canvas.width, canvas.height], originalError:deviation('.dv-original'), editedError:deviation('.dv-edited')};
     };
   });
   const click = selector => page.locator(selector).click();
@@ -159,6 +177,202 @@ test('Darkroom renders sample pixels, undoes and redoes, compares with the origi
   assert.deepEqual(await page.evaluate(() => library.load()), []);
 });
 
+test('G’MIC creative controls, undo, redo and saved recipes work alongside legacy darkroom presets', async t => {
+  const {page, click, action, edit, set, changed} = await openApp(t, 320);
+  await click('[data-album=p4]');
+  await click('.open-photo');
+  const original = await edit();
+  const creative = '[data-tool=creative]';
+  await click(creative);
+  const ids = await page.evaluate(() => gmicFilters.map(filter => filter.id));
+  assert.ok(ids.length > 0);
+  assert.equal(new Set(['none', ...ids]).size, ids.length + 1);
+  assert.deepEqual(await page.$$eval('[data-creative]', els => els.map(el => el.dataset.creative)), ['none', ...ids]);
+  await page.$$eval('[data-creative]', buttons => Promise.all(buttons.map(b => b.querySelector('img').decode())));
+  const selected = () => page.$eval('[data-creative][aria-pressed=true]', el => el.dataset.creative);
+  const intensity = () => page.$eval('[data-field=intensity]', el => Number(el.value));
+  assert.equal(await selected(), 'none');
+  assert.ok(await page.$('[data-field=intensity]:disabled'));
+  await click('[data-creative="' + ids[0] + '"]');
+  const filtered = await changed(original);
+  assert.equal(await selected(), ids[0]);
+  assert.equal(await intensity(), 80);
+  await set('intensity', 0);
+  await page.waitForFunction(before => signature() === before, {}, original);
+  await action('undo');
+  await page.waitForFunction(after => signature() === after, {}, filtered);
+  await action('redo');
+  await page.waitForFunction(before => signature() === before, {}, original);
+  await set('intensity', 59);
+  const partial = await changed(original);
+  assert.notEqual(partial, filtered);
+  assert.equal(await page.evaluate(() => signature('.dv-original')), original);
+  await action('recipe');
+  await page.locator('#dv-name').fill('星夜试色');
+  await action('store');
+  await page.waitForSelector('.dv-overlay[hidden]');
+  await action('back');
+  await page.waitForSelector('.dv-shell', {hidden:true});
+
+  // Older backups lack both creative fields. A partial pair or arbitrary command is invalid.
+  const [row] = await page.evaluate(() => JSON.parse(localStorage.getItem('gy:recipes')));
+  assert.equal(row.values.creative, ids[0]);
+  assert.equal(row.values.intensity, 59);
+  const {creative:filter, intensity:strength, ...old} = row.values;
+  const valid = values => page.evaluate(values => develop.validRecipes([{name:'旧版', values}]), values);
+  assert.ok(await valid(old));
+  assert.equal(await valid({...old, creative:filter}), false);
+  assert.equal(await valid({...old, intensity:strength}), false);
+  assert.equal(await valid({...row.values, intensity:101}), false);
+  assert.equal(await valid({...row.values, creative:'unknown command'}), false);
+  await page.evaluate(rows => localStorage.setItem('gy:recipes', JSON.stringify(rows)),
+    [row, {name:'旧版', values:old}]);
+  assert.equal(await edit(), original);
+  await click('[data-tool=recipe]');
+  await click('[data-apply="0"]');
+  await page.waitForFunction(after => signature() === after, {}, partial);
+  await click(creative);
+  assert.equal(await selected(), filter);
+  assert.equal(await intensity(), 59);
+  await click('[data-tool=recipe]');
+  await click('[data-apply="1"]');
+  await page.waitForFunction(before => signature() === before, {}, original);
+  await click(creative);
+  assert.equal(await selected(), 'none');
+  assert.equal(await intensity(), 80);
+});
+
+test('G’MIC lazy loading, tile edges, alpha, exact strength blending and bounded image sizes', async t => {
+  const {page} = await openApp(t, 800);
+  const result = await page.evaluate(async () => {
+    const fx = GYCreative.create();
+    const w = 713, h = 109, bytes = new Uint8ClampedArray(w*h*4);
+    for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+      const k=(y*w+x)*4;
+      bytes.set([(x*7+y*3)%219, (x/3+y)%210, (x+y*2)%243, y%255],k);
+    }
+    const draw = async (creative,intensity) =>
+      (await fx.apply(new ImageData(bytes.slice(),w,h),{creative,intensity})).data;
+    const original = await draw('cel',0);
+    const lazy = !window.createGyGmic;
+    const images = [];
+    for (const f of gmicFilters) {
+      const pixels = await draw(f.id,100);
+      const half = await draw(f.id,50);
+      const alpha = pixels.every((v,i) => i%4!==3 || v===bytes[i]);
+      const blend = half.every((v,i) => Math.abs((original[i]+pixels[i])*.5-v)<=.5);
+      images.push({id:f.id,alpha,blend,different:pixels.some((v,i)=>v!==bytes[i])});
+    }
+    // Compare the right-hand tile to one undivided pass with the same kernel scale.
+    const engine = await window.createGyGmic();
+    const ptr = engine._malloc(bytes.length);
+    let error = 0;
+    try {
+      engine.HEAPU8.set(bytes,ptr);
+      const status = engine._creative(ptr,w,h,1,0,0,w);
+      if (status) throw Error('Reference render failed');
+      const tiled = await draw('cel',100);
+      for (let y=0;y<h;y++) for (let x=635;x<645;x++) for (let c=0;c<3;c++) {
+        const i=(y*w+x)*4+c;
+        error+=Math.abs(tiled[i]-engine.HEAPU8[ptr+i]);
+      }
+    } finally { engine._free(ptr); }
+    return {images,error,lazy,identity:bytes.every((v,i)=>v===original[i])};
+  });
+  assert.ok(result.lazy && result.identity);
+  assert.equal(result.images.length,9);
+  for (const f of result.images) assert.ok(f.alpha && f.blend && f.different,JSON.stringify(f));
+  assert.ok(result.error/(109*10*3)<.1,'edge pixels differ by ' + result.error);
+  await assert.rejects(page.evaluate(()=>GYCreative.create().apply(new ImageData(3201,2),
+    {creative:'cel',intensity:90})),/尺寸/);
+});
+
+test('An unavailable Wasm engine blocks a misleading save and leaves the original and ordinary tools usable', async t => {
+  const {page, click, edit, action, changed} = await openApp(t, 393);
+  await click('[data-album=p4]');
+  await click('.open-photo');
+  const original = await edit();
+  await page.workers().find(w=>w.url().endsWith('/develop-worker.js'))
+    .evaluate(()=>{ self.WebAssembly=undefined; });
+  await click('[data-tool=creative]');
+  await click('[data-creative=cel]');
+  await page.waitForFunction(()=>document.querySelector('.dv-busy').textContent.includes('WebView'));
+  assert.ok(await page.$('[data-do=save]:disabled'));
+  await click('[data-creative=none]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.equal(await page.evaluate(()=>signature()),original);
+  await click('[data-tool=black]');
+  await action('suggest');
+  await changed(original);
+});
+
+test('Switching between draft and clear previews reuses G’MIC work without carrying over changes from other photos', async t => {
+  const {page} = await openApp(t, 393);
+  const result = await page.evaluate(async () => {
+    // Count real interpreter calls. Both preview sizes here fit into one tile.
+    const loaded = new Promise(resolve => {
+      const script = document.createElement('script');
+      script.onload = resolve;
+      script.src = 'vendor/gmic/engine.js';
+      document.head.append(script);
+    });
+    await loaded;
+    const engine = await createGyGmic();
+    let calls = 0;
+    window.createGyGmic = async () => Object.assign(Object.create(engine), {
+      _creative(...args) { calls++; return engine._creative(...args); }
+    });
+    const fx = GYCreative.create();
+    async function render(w, value, creative='cyan') {
+      const image = new ImageData(w, 90);
+      image.data.fill(value);
+      await fx.apply(image, {creative, intensity:70});
+      return image.data[0];
+    }
+    const a = await render(630, 96);
+    await render(560, 96);
+    const b = await render(630, 96);
+    await render(560, 96);
+    const repetitions = calls;
+    const other = await render(630, 158);
+    await render(630, 158, 'sepia');
+    return {a,b,other,repetitions,calls};
+  });
+  assert.equal(result.a, result.b);
+  assert.notEqual(result.a, result.other);
+  assert.equal(result.repetitions, 2);
+  assert.equal(result.calls, 4);
+});
+
+test('G’MIC tablet JPEG copy matches the filtered preview and preserves the imported original', async t => {
+  const {page, click, action, edit, changed} = await openApp(t, 1280);
+  const file = join(web, 'assets/photos/p1-2.webp');
+  await click('.import');
+  await (await page.waitForSelector('#files')).uploadFile(file);
+  await click('#submit');
+  await click('.open-photo');
+  const original = await edit();
+  await click('[data-tool=creative]');
+  await click('[data-creative]:not([data-creative=none])');
+  await changed(original);
+  await action('save');
+  await action('copy');
+  await page.waitForSelector('.dv-overlay[hidden]');
+  const result = await page.evaluate(async () => {
+    const albums = await library.load();
+    const source = albums.find(a => !a.tags.includes('暗房副本'));
+    const copy = albums.find(a => a.tags.includes('暗房副本'));
+    const jpeg = await library.full(copy.photos[0].id);
+    return {type:jpeg.type, publish:copy.publish, ...await compareJpeg(jpeg),
+      bytes:Array.from(new Uint8Array(await (await library.full(source.photos[0].id)).arrayBuffer()))};
+  });
+  assert.equal(result.type, 'image/jpeg');
+  assert.equal(result.publish, 'private');
+  assert.ok(result.originalError > 5 && result.editedError < result.originalError / 2,
+    'JPEG deviation from original ' + result.originalError + ', from preview ' + result.editedError);
+  assert.ok(Buffer.from(result.bytes).equals(await readFile(file)));
+});
+
 test('JPEG copy is private, source bytes are preserved, native cancellation and chunked export work', async t => {
   const {page, click, action, set, edit, changed} = await openApp(t, 1280);
   await click('.import');
@@ -211,20 +425,6 @@ test('JPEG copy is private, source bytes are preserved, native cancellation and 
     const source = albums.find(album => album.publish === 'public');
     const copy = albums.find(album => album.publish === 'private');
     const jpeg = await library.full(copy.photos[0].id);
-    const image = await createImageBitmap(jpeg);
-    // Compare decoded output to both preview canvases, allowing lossy JPEG error.
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    canvas.getContext('2d').drawImage(image, 0, 0);
-    const sample = element => element.getContext('2d').getImageData(0, 0, image.width, image.height).data;
-    const decoded = sample(canvas);
-    const deviation = selector => {
-      const pixels = sample(document.querySelector(selector));
-      let error = 0;
-      for (let i = 0; i < decoded.length; i += 124) error += Math.abs(decoded[i + 1] - pixels[i + 1]);
-      return error * 124 / decoded.length;
-    };
     const file = exports[2];
     const bytes = new Uint8Array(await jpeg.arrayBuffer());
     const written = new Uint8Array(await new Blob(file.chunks).arrayBuffer());
@@ -232,9 +432,9 @@ test('JPEG copy is private, source bytes are preserved, native cancellation and 
     const photo = source.photos[0];
     return {
       counts:[albums.length, source.photos.length, copy.photos.length], upload:[photo.width,photo.height],
-      originalError:deviation('.dv-original'), editedError:deviation('.dv-edited'),
+      ...await compareJpeg(jpeg),
       intact:sourceBytes.length === original.length && original.every((b,i) => b === sourceBytes[i]),
-      jpeg:jpeg.type, size:[image.width, image.height], chunks:file.chunks.length, aborted:!!file.aborted,
+      jpeg:jpeg.type, chunks:file.chunks.length, aborted:!!file.aborted,
       equal:bytes.length === file.size && bytes.length === written.length && bytes.every((b, i) => b === written[i])
     };
   });
@@ -289,6 +489,23 @@ test('Batch copies continue past a missing original and retry only unfinished ph
   assert.match(retry.message, /已保存 1 张/);
   const resized = await save('1600');
   assert.equal(resized.names.length, 6);
+  const originalSize = await save('3200');
+  assert.deepEqual(originalSize.names, resized.names);
+  assert.match(originalSize.message, /已跳过 3 张/);
+});
+
+test('Undoing to an already exported batch preserves its saved state', async t => {
+  const {page, save} = await openBatch(t);
+  const click = selector => page.locator(selector).click();
+  await click('[data-do=suggest]');
+  await save();
+  await click('[data-tool=white]');
+  await click('[data-do=suggest]');
+  await save();
+  await click('[data-do=undo]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  await page.evaluate(() => handleAndroidBack());
+  assert.equal(await page.$('.dv-shell') === null, true, 'No unsaved settings after returning to the saved batch');
 });
 
 test('Batch copies stop at a library write failure, then resume without duplicating committed files', async t => {

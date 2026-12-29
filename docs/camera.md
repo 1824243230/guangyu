@@ -1,4 +1,4 @@
-# 光屿 1.7.4 相机连接指南
+# 光屿 1.7.6 相机连接指南
 
 [安装包](../dist/Guangyu.apk) · [相机页面](../dist/preview/tablet-remote.png) · [尼康接收设置](../dist/preview/tablet-nikon.png) · [平板模拟取景](../dist/preview/tablet-viewfinder.png) · [手机模拟取景](../dist/preview/phone-viewfinder.png)
 

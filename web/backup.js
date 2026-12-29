@@ -177,6 +177,7 @@
 
   const object = v => v && typeof v === 'object' && !Array.isArray(v);
   const string = v => typeof v === 'string';
+  const timestamp = v => Number.isSafeInteger(v) && v >= 0 && Number.isFinite(new Date(v).getTime());
   const identifier = v => string(v) && /^[a-zA-Z0-9_-]{1,180}$/.test(v);
   const stringList = v => Array.isArray(v) && v.every(string);
   const idList = v => Array.isArray(v) && v.every(identifier);
@@ -282,7 +283,8 @@
     data.albums.forEach(album);
     for (const t of data.trash) {
       check(t.id.startsWith('trash-'));
-      check(Number.isSafeInteger(t.deletedAt) && typeof t.whole === 'boolean' && idList(t.liked));
+      check(timestamp(t.deletedAt) && typeof t.whole === 'boolean' && idList(t.liked));
+      check(t.sequence === undefined || timestamp(t.sequence) && t.sequence > t.deletedAt);
       album(t.album);
       check(Array.isArray(t.positions) && t.positions.length === t.album.photos.length &&
         t.positions.every((pos,i) => Number.isSafeInteger(pos) && pos >= 0 && (!i || pos > t.positions[i - 1])));

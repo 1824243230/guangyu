@@ -255,6 +255,91 @@ async function damageOriginal(page, id, replacement = null) {
   }), id, replacement);
 }
 
+async function senderBatch(t, damage) {
+  const {page, click, restart} = await openApp(t);
+  const ids = await page.evaluate(async (base64, hash) => {
+    const file = name => new File([Uint8Array.from(atob(base64), c => c.charCodeAt(0))], name, {type:'image/jpeg'});
+    let album = await library.save({title:'同步选片',category:'人像',date:'2026-12-29',tags:[],publish:'private'},
+      [file('missing.jpg'),file('empty.jpg')]);
+    album = await library.save(album,[file('changed.jpg')],null,hash);
+    album = await library.save(album,[file('ok.jpg')]);
+    return album.photos.map(p => p.id);
+  },jpeg.toString('base64'),item.id);
+  if (damage) {
+    await damageOriginal(page,ids[0]);
+    await damageOriginal(page,ids[1],'');
+    const changed = Buffer.from(jpeg);
+    changed[40] ^= 1;
+    await damageOriginal(page,ids[2],changed.toString('base64'));
+  }
+  await restart();
+  await click('[data-mode=send]');
+  await page.evaluate(({ip,fingerprint}) => {
+    const bridge = window.GuangyuWireless;
+    const request = bridge.request;
+    let parts;
+    window.sent = [];
+    bridge.append = encoded => {
+      parts.push(Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)));
+      return true;
+    };
+    bridge.request = async (id,op,raw) => {
+      if (op === 'begin') {
+        parts = [];
+        return wireless.reply(id,JSON.stringify({value:true}));
+      }
+      if (op !== 'send') return request(id,op,raw);
+      const data = JSON.parse(raw);
+      if (data.name === window.disconnectAt) return wireless.reply(id,JSON.stringify({error:'模拟断线'}));
+      if (data.name === window.holdAt) await new Promise(resolve=>{ window.releaseSend = resolve; });
+      const digest = await crypto.subtle.digest('SHA-256',await new Blob(parts).arrayBuffer());
+      const hash = Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+      const mismatch = data.receivedHash && data.receivedHash !== hash;
+      if (!mismatch) sent.push(data.name);
+      wireless.reply(id,JSON.stringify({value:mismatch ? 'changed' : true}));
+    };
+    document.querySelector('#lan-host').value = ip;
+    document.querySelector('#lan-fp').value = fingerprint;
+    document.querySelector('#lan-pin').value = '012345';
+  },{ip,fingerprint});
+  await click('[data-lan=all]');
+  return {page,click,ids};
+}
+
+test('Batch sender retains missing, empty and changed originals, sends intact ones and retries only the rest', async t => {
+  const {page,click,ids} = await senderBatch(t,true);
+  await click('[data-lan=send]');
+  await page.waitForSelector('.lan-note.lan-error');
+  assert.deepEqual(await page.evaluate(() => sent),['ok.jpg']);
+  assert.deepEqual(await page.$$eval('[data-index][aria-pressed=true]',els => els.map(el=>el.ariaLabel)),
+    ['missing.jpg','empty.jpg','changed.jpg']);
+  assert.match(await page.$eval('.lan-note', el=>el.textContent),/收到 1 张.*缺失.*2 张.*校验.*1 张/);
+  for (const id of ids.slice(0,3)) await damageOriginal(page,id,jpeg.toString('base64'));
+  await click('[data-lan=send]');
+  await page.waitForFunction(() => document.querySelector('.lan-note').textContent.includes('收到 3 张'));
+  assert.deepEqual(await page.evaluate(() => sent),['ok.jpg','missing.jpg','empty.jpg','changed.jpg']);
+  assert.equal(await page.$$eval('[data-index][aria-pressed=true]',els => els.length),0);
+});
+
+test('Sender stops at a disconnect or cancellation, ignoring a late acknowledgement', async t => {
+  const {page,click} = await senderBatch(t,false);
+  await page.evaluate(()=>{ window.disconnectAt = 'empty.jpg'; });
+  await click('[data-lan=send]');
+  await page.waitForSelector('.lan-note.lan-error');
+  assert.match(await page.$eval('.lan-note', el=>el.textContent),/模拟断线.*收到 1 张.*保留选择/);
+  assert.deepEqual(await page.evaluate(()=>sent),['missing.jpg']);
+  await page.evaluate(()=>{ window.holdAt = window.disconnectAt; delete window.disconnectAt; });
+  await click('[data-lan=send]');
+  await page.waitForFunction(()=>!!window.releaseSend);
+  await click('[data-lan=cancel]');
+  await page.evaluate(()=>releaseSend());
+  await page.waitForSelector('[data-lan=send]:enabled:not([hidden])');
+  assert.match(await page.$eval('.lan-note',el=>el.textContent),/已取消.*保留选择/);
+  assert.deepEqual(await page.evaluate(()=>sent),['missing.jpg','empty.jpg']);
+  assert.deepEqual(await page.$$eval('[data-index][aria-pressed=true]',els=>els.map(el=>el.ariaLabel)),
+    ['empty.jpg','changed.jpg','ok.jpg']);
+});
+
 test('A missing manual original does not block an unrelated camera JPEG', async t => {
   const {page, click, restart, endpoint} = await openApp(t);
   const oldId = await page.evaluate(async data => {

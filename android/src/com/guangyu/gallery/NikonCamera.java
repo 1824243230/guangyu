@@ -128,9 +128,14 @@ final class NikonCamera {
                 if (!digits.find()) return found;
             }
         }
-        // Some bodies prefix four numeric digits with a length field.
-        int offset = bytes[0] == 4 && bytes.length > 4 ? (bytes.length >= 8 && bytes[1] == 0 &&
-                bytes[2] == 0 && bytes[3] == 0 ? 4 : bytes[1] == 0 ? 2 : 1) : 0;
+        // A raw four-digit code can have a 1-, 2- or 4-byte little-endian count.
+        // Infer its width from the packet length so leading zero digits survive.
+        int offset = 0;
+        if (bytes[0] == 4) {
+            if (bytes.length == 5) offset = 1;
+            else if (bytes.length == 6 && bytes[1] == 0) offset = 2;
+            else if (bytes.length == 8 && bytes[1] == 0 && bytes[2] == 0 && bytes[3] == 0) offset = 4;
+        }
         int n = bytes.length - offset;
         if (n == 4) {
             StringBuilder out = new StringBuilder();

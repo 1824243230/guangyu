@@ -258,6 +258,9 @@ test('malformed payloads and checksummed hostile manifests cannot reach the repl
     modify(archive, data => { data.albums[0].id = 'album-"><img src=x>'; }),
     modify(archive, data => { data.prefs['gy:guard'] = '"overwrite"'; }),
     modify(archive, data => { data.prefs['gy:card'] = '{"name":"A","mode":"auto","avatar":"https://invalid"}'; }),
+    modify(archive, data => { data.trash[0].sequence = data.trash[0].deletedAt - 1; }),
+    modify(archive, data => { data.trash[0].sequence = Number.MAX_SAFE_INTEGER; }),
+    modify(archive, data => { data.trash[0].deletedAt = Number.MAX_SAFE_INTEGER; }),
     modify(archive, data => { data.originals.pop(); })]) {
     await select(page,file);
     assert.ok(!await page.$('[data-backup=confirm]'));
@@ -265,6 +268,23 @@ test('malformed payloads and checksummed hostile manifests cannot reach the repl
   }
   assert.equal(await page.evaluate(async () => (await library.load()).length),2);
   assert.match(await page.evaluate(()=>localStorage.getItem('gy:guard')),/DO_NOT_EXPORT/);
+});
+
+test('Backup preserves recycle order after a clock adjustment without replacing the visible date', async t => {
+  const page = await setup(t);
+  const archive = await exportArchive(page);
+  const adjusted = modify(archive, data => {
+    data.trash[0].sequence = data.trash[0].deletedAt + 86400001;
+  });
+  await select(page,adjusted);
+  await Promise.all([page.waitForNavigation(),page.click('[data-backup=confirm]')]);
+  const order = await page.evaluate(async () => {
+    const [entry] = await library.trash();
+    await library.recycle(entry.album.id);
+    const [recent,earlier] = await library.trash();
+    return [recent.whole, earlier.id===entry.id, recent.sequence-earlier.sequence, earlier.sequence-earlier.deletedAt];
+  });
+  assert.deepEqual(order,[true,true,1,86400001]);
 });
 
 test('simulated final database write failure rolls back all previously changed settings and studio records', async t => {

@@ -605,6 +605,30 @@ test('Batch selection recycles originals, restoration keeps originals and clears
   assert.equal(await page.evaluate(async()=>(await library.trash()).length),0);
 });
 
+test('Purging the newest album batch immediately refreshes the remaining recovery title and preserves blocked consent',async t=>{
+  const {page, click, text, submit}=await openApp(t,true);
+  await page.evaluate(async()=>{
+    const data=await new Promise(resolve=>document.createElement('canvas').toBlob(resolve));
+    const files=['first','second'].map(name=>new File([data],name+'.png',{type:data.type}));
+    const album=await library.save({title:'旧标题',category:'人像',date:'2026-12-29',tags:[],publish:'private'},files);
+    const left=await library.recycle(album.id,[album.photos[0].id]);
+    await library.save({...left,title:'已更名',publish:'blocked'});
+    await library.recycle(album.id);
+  });
+  await click('.avatar');
+  await click('[data-action=trash]');
+  await click('[data-purge]');
+  await submit();
+  assert.equal(await text('.bin-list article b'),'已更名');
+  await click('[data-restore]');
+  assert.match(await text('#sheet'),/已更名/);
+  await submit();
+  const [restored]=await page.evaluate(()=>library.load());
+  assert.equal(restored.title,'已更名');
+  assert.equal(restored.publish,'blocked');
+  assert.deepEqual(restored.photos.map(p=>p.name),['first.png']);
+});
+
 test('Layout options, custom cover and PIN survive app restart',async t=>{
   const {page,click,count,fill,submit,start,go,attr}=await openApp(t,true);
   await go('albums');

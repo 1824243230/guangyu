@@ -273,7 +273,7 @@ public final class Wireless {
         }
     }
 
-    private boolean send(int token, JSONObject data) throws Exception {
+    private Object send(int token, JSONObject data) throws Exception {
         AtomicReference<Socket> active = new AtomicReference<>();
         File file;
         synchronized (this) {
@@ -288,7 +288,10 @@ public final class Wireless {
         try {
             InetAddress peer = LanAddress.peer(data.getString("ip"));
             return PeerLink.send(peer, PEER, data.getString("fingerprint"), data.getString("pin"),
-                    data.getString("name"), file, active, LanAddress.route(peer));
+                    data.getString("name"), file, active, LanAddress.route(peer), data.optString("receivedHash", null));
+        } catch (PeerLink.OriginalChanged changed) {
+            // Only a local per-photo failure is recoverable within this batch.
+            return "changed";
         } finally {
             file.delete();
             synchronized (this) { if (sender == active) sender = null; }

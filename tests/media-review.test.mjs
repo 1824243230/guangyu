@@ -139,7 +139,7 @@ test('An interrupted receiver start locks the destination and requires fresh net
 });
 
 async function edit(t) {
-  const page = await setup(t,['develop-color','develop-optics','develop-io','develop']);
+  const page = await setup(t,['develop-color','develop-optics','develop-creative','develop-io','develop']);
   await page.evaluate(id=>{
     const photos = ['one','two'].map(name=>({name,src:'/_inbox/'+id}));
     develop.open({photos,onAlbum:()=>{},date:'2026-12-29'});

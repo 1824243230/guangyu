@@ -263,8 +263,8 @@
       if(value) {
         if(output.live())output.off();
         if(receiving)link?.send('off');
-        if(controller()&&remoteLit&&(!output.live()||mode==='sync')){
-          send('off');remoteLit=false;remoteDark=true;remoteDeadline=0;
+        if(controller()&&remoteLit&&(!output.live()||mode==='sync')&&send('off')){
+          remoteLit=false;remoteDark=true;remoteDeadline=0;
         }
       }else if(receiving){
         notice('请在手机端重新点亮，或退出补光');return;
@@ -382,7 +382,8 @@
       }
       const value=p[colorKey],rgb=[1,3,5].map(i=>parseInt(value.slice(i,i+2),16));
       const hsv=wheelHSV||E.toHSV(value);
-      if(hsv[1])rememberedHue=hsv[0];
+      // An explicitly edited HSV hue is meaningful even before saturation rises.
+      if(wheelHSV||hsv[1])rememberedHue=hsv[0];
       else hsv[0]=rememberedHue;
       all('[data-keycolor]').forEach(el=>{
         const hex=p[el.dataset.keycolor];

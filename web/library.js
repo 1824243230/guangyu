@@ -241,6 +241,7 @@
 
   // Keep original blobs in place. Moving the metadata into trash is atomic,
   // even for a batch that includes the last photo in an album.
+  const orderOf = entry => entry.sequence ?? entry.deletedAt;
   let lastDeletion = 0;
   async function recycle(albumId, ids, liked = []) {
     const selected = ids && new Set(ids);
@@ -256,9 +257,24 @@
       if (!removed.length || selected && selected.size !== removed.length) throw new LibraryError('照片列表有变，请重试');
       const keys = removed.map(p=>p.id);
       if (!keep.length) keys.push(albumId);
-      lastDeletion = Math.max(Date.now(), lastDeletion + 1);
-      tx.objectStore('trash').add({id:uniqueId('trash'),deletedAt:lastDeletion,whole:!keep.length,positions,
-        album:{...album,photos:removed},liked:keys.filter(id=>liked.includes(id))});
+      const trash = tx.objectStore('trash');
+      const entry = {id:uniqueId('trash'),deletedAt:Date.now(),whole:!keep.length,positions,
+        album:{...album,photos:removed},liked:keys.filter(id=>liked.includes(id))};
+      const add = () => {
+        lastDeletion = Math.max(entry.deletedAt, lastDeletion + 1);
+        if (lastDeletion !== entry.deletedAt) entry.sequence = lastDeletion;
+        trash.add(entry);
+      };
+      // On the first deletion after launch or a backup restore, resume the
+      // sequence even if the device clock moved back. Keep the real date for display.
+      if (lastDeletion) add();
+      else {
+        const history = trash.getAll();
+        history.onsuccess = () => {
+          for (const prior of history.result) lastDeletion = Math.max(lastDeletion,orderOf(prior));
+          add();
+        };
+      }
       if (!keep.length) { store.delete(albumId); return null; }
       album.photos=keep;
       store.put(album);
@@ -271,7 +287,7 @@
     return left && display(left);
   }
   async function trash() {
-    return (await run('trash')).sort((a,b)=>b.deletedAt-a.deletedAt);
+    return (await run('trash')).sort((a,b)=>orderOf(b)-orderOf(a));
   }
   // Each batch records indices in the album as it looked at deletion time.
   // Swap two consecutive deletions without changing the remaining photos.
@@ -291,11 +307,11 @@
     await run('trash', id, (entry, trash, originals, tx) => {
       if (!entry) throw new LibraryError('该项目已移出回收站');
       const albums = tx.objectStore('albums');
-      const current = restore && albums.get(entry.album.id);
+      const current = restore ? albums.get(entry.album.id) : albums.getKey(entry.album.id);
       const request = trash.getAll();
       request.onsuccess = () => {
         const batches = request.result.filter(t => t.album.id === entry.album.id)
-          .sort((a,b) => a.deletedAt - b.deletedAt || Number(a.whole) - Number(b.whole));
+          .sort((a,b) => orderOf(a) - orderOf(b) || Number(a.whole) - Number(b.whole));
         const index = batches.findIndex(t => t.id === id);
         // Undo a restore as the last deletion, or treat a purge as the first.
         // Rebase other affected batches in the same transaction as the photos.
@@ -311,6 +327,13 @@
         } else {
           for (const previous of batches.slice(0,index).reverse()) {
             swapDeletions(previous.positions, entry.positions);
+            // With no live album, the last batch owns the current album details.
+            // Pass those on, never the photos that are being permanently removed.
+            if (!current.result && index === batches.length-1 && previous === batches[index-1]) {
+              const publish = [previous.album.publish,entry.album.publish].includes('blocked') ? 'blocked' : 'private';
+              previous.album = {...entry.album,photos:previous.album.photos,publish};
+              result = previous;
+            }
             trash.put(previous);
           }
           entry.album.photos.forEach(p => originals.delete(p.id));
@@ -318,7 +341,7 @@
         trash.delete(id);
       };
     });
-    if (restore) return display(result);
+    return restore ? display(result) : result;
   }
   const restore = id => takeFromTrash(id, true);
   const purge = id => takeFromTrash(id, false);

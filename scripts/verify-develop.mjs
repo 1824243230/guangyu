@@ -60,6 +60,39 @@ try {
   await click('.open-photo');
   await click('.viewer-edit');
   await page.waitForSelector('[data-do=save]:enabled');
+  await tool('creative');
+  const effects = await page.evaluate(()=>gmicFilters.map(effect=>effect.id));
+  assert.equal(effects.length,9);
+  await page.$$eval('[data-creative] img', imgs=>Promise.all(imgs.map(img=>img.decode())));
+  const signature = () => page.$eval('.dv-edited', canvas=>{
+    const bytes=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+    let hash=0;
+    for (let i=0;i<bytes.length;i+=113) hash=Math.imul(31,hash)+bytes[i]|0;
+    return hash;
+  });
+  const originalSignature = await signature();
+  const results = new Set([originalSignature]);
+  for (const id of effects) {
+    await click('[data-creative='+id+']');
+    await page.waitForSelector('[data-do=save]:enabled');
+    const hash=await signature();
+    assert.ok(!results.has(hash),'Missing or unchanged G’MIC output for '+id);
+    results.add(hash);
+    if (id==='cel') {
+      await action('split');
+      await shot('tablet-creative');
+      await action('split');
+    }
+    if (id==='neon') {
+      await resize(393,852);
+      await shot('phone-creative');
+    }
+  }
+  await click('[data-creative=none]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.equal(await signature(),originalSignature);
+  await resize(1280,840);
+  console.log('APK • G’MIC 9 distinct effects, thumbnails, comparison and reset passed');
   await tool('recipe');
   await click('[data-look="3"]');
   await tool('black');
@@ -96,6 +129,9 @@ try {
   await adjust('mix',73);
   await resize(393,852);
   await shot('phone-lut');
+  await tool('creative');
+  await click('[data-creative=cel]');
+  await page.waitForSelector('[data-do=save]:enabled');
   await action('recipe');
   await page.type('#dv-name','夜祭');
   await action('store');
@@ -105,6 +141,7 @@ try {
   assert.equal(entry.values.temperature,27);
   assert.deepEqual(entry.values.hsl[3],{h:56,s:-12,l:20});
   assert.equal(entry.values.lut,'night');
+  assert.equal(entry.values.creative,'cel');
   assert.equal(entry.values.x,21);
   assert.equal(await page.evaluate(()=>develop.validRecipes(JSON.parse(localStorage['gy:recipes']))),true);
   console.log('APK • mobile and tablet, curves, HSL, LUT, star, prism and split comparison passed');
@@ -133,7 +170,7 @@ try {
   await page.waitForSelector('[data-do=save]:enabled');
   await action('save');
   await action('copy');
-  await page.waitForSelector('.dv-overlay[hidden]',{timeout:30000});
+  await page.waitForSelector('.dv-overlay[hidden]',{timeout:60000});
   const albums=await page.evaluate(async()=>{
     const result=[];
     for (const item of await library.load()) {
@@ -164,6 +201,11 @@ try {
   await page.evaluate(()=>{ window.Worker = class { constructor() { throw new Error('Offline worker disabled'); } }; });
   await click('[data-action=batch-edit]');
   await page.waitForSelector('[data-do=save]:enabled');
+  await tool('creative');
+  const before = await signature();
+  await click('[data-creative=cyan]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.notEqual(await signature(),before);
   await tool('white');
   await action('suggest');
   const frame=await (await page.$('.dv-photo')).boundingBox();

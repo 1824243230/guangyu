@@ -1,0 +1,18 @@
+G’MIC for Guangyu · 1.7.6
+
+This application includes G’MIC and CImg, copyright David Tschumperlé
+and contributors, GREYC / CNRS / Université de Caen Normandie / ENSICAEN.
+The G’MIC core, selected standard library commands, CImg and the
+Guangyu WebAssembly interface are distributed under CeCILL-C 1.0.
+The license is included in CeCILL-C.txt. The licensors provide limited
+warranty and liability only, as stated in Articles 8 and 9.
+
+Upstream source tags
+https://github.com/GreycLab/gmic/tree/v.4.1.1
+https://github.com/GreycLab/CImg/tree/v.4.1.1
+
+The accompanying source package includes the exact upstream sources,
+selection script and interface in third_party/gmic, and the build script
+scripts/build-gmic.sh. This build omits community command bundles and
+external programs. The nine custom treatments are designed for Guangyu.
+G’MIC does not supply or endorse the application.

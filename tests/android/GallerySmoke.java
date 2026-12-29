@@ -359,6 +359,31 @@ public final class GallerySmoke extends Instrumentation {
         report.append("MediaStore test copy cleanup OK\n");
     }
 
+    private void creativeFilter() throws Exception {
+        // Let the existing black mist adjustment finish so only the G'MIC step can change these pixels.
+        String ready = "document.querySelector('.dv-shell [data-do=save]:enabled')";
+        expect("black mist preview",ready);
+        tap("[data-tool=creative]");
+        String choice = ".dv-shell [data-creative]:not([data-creative=none])";
+        expect("G'MIC filter thumbnail","document.querySelector('"+choice+" img')?.naturalWidth>0");
+        String sample = "(()=>{const c=document.querySelector('.dv-edited');"+
+                "const data=c.getContext('2d').getImageData(0,0,c.width,c.height).data;"+
+                "const rgb=[];for(let i=0;i<data.length;i+=4*113)rgb.push(data[i],data[i+1],data[i+2]);return rgb})()";
+        evaluate("window.gmicBefore="+sample+";void 0");
+        try {
+            tap(choice);
+            expect("G'MIC preview ready",ready+" && document.querySelector('"+choice+"').getAttribute('aria-pressed')==='true'");
+            step="G'MIC preview pixels";
+            String value=evaluate("(()=>{const after="+sample+";if(after.length!==gmicBefore.length)return null;"+
+                    "return after.reduce((total,v,i)=>total+Math.abs(v-gmicBefore[i]),0)/after.length})()");
+            if ("null".equals(value) || !(Double.parseDouble(value)>1))
+                throw new AssertionError("Missing creative effect, mean RGB change "+value);
+            report.append("G'MIC preview pixels OK, mean RGB change ").append(value).append("\n");
+        } finally {
+            evaluate("delete window.gmicBefore");
+        }
+    }
+
     private void runChecks() throws Exception {
         step = "launch";
         Intent launch = new Intent(Intent.ACTION_MAIN)
@@ -434,6 +459,7 @@ public final class GallerySmoke extends Instrumentation {
         click(".viewer-edit");
         expect("editor","document.querySelector('.dv-shell [data-do=save]:enabled')");
         click("[data-do=suggest]");
+        creativeFilter();
         click("[data-do=save]");
         click("[data-do=copy]");
         expect("JPEG copy","document.querySelector('.dv-tip')?.textContent.includes('已保存 1 张')");

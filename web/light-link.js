@@ -87,11 +87,18 @@
       const end = stopped(action);
       if (!end && (state.role!=='controller' || (action!=='start' && !active))) return false;
       const next = action==='start' ? run+1 : run;
+      let sent=false;
       try {
         const raw = JSON.stringify({action,run:next,payload:end ? {} : payload});
         if (new TextEncoder().encode(raw).length>32768) return false;
-        if (!bridge.send(raw)) return false;
-      } catch { return false; }
+        sent=bridge.send(raw);
+      } catch {}
+      if (!sent) {
+        // If stop or blackout cannot be queued, both screens must fall back
+        // to the disconnect path instead of displaying a successful stop.
+        if (end) reset('熄灯指令未送达，已断开联动，请检查补光屏');
+        return false;
+      }
       run = next;
       active = !end;
       return true;

@@ -8,7 +8,8 @@
     prism:['棱镜强度'], x:['水平位置'], y:['垂直位置'], size:['作用范围',1],
     distance:['重影距离'], dispersion:['色散程度'], direction:['偏移方向',0,360],
     temperature:['色温',-100], tint:['色调',-100], exposure:['曝光',-20,20],
-    h:['色相',-100], s:['饱和度',-100], l:['明度',-100], mix:['LUT 强度'], tone:['输出亮度']
+    h:['色相',-100], s:['饱和度',-100], l:['明度',-100], mix:['LUT 强度'], tone:['输出亮度'],
+    intensity:['滤镜强度']
   };
   const defaults = {
     glow:0, radius:36, threshold:72, shadows:68,
@@ -16,8 +17,10 @@
     stars:0, rays:6, length:42, angle:15, bright:86, points:[],
     prism:0, x:66, y:45, size:42, distance:35, dispersion:35, direction:20,
     temperature:0, tint:0, exposure:0, curve:[0,25,50,75,100],
-    hsl:Array.from({length:8},()=>({h:0,s:0,l:0})), lut:'none', mix:75
+    hsl:Array.from({length:8},()=>({h:0,s:0,l:0})), lut:'none', mix:75,
+    creative:'none', intensity:80
   };
+  const filters = [{id:'none', name:'原色', hint:'关闭创意滤镜，保留其他光效与调色。'}, ...(window.gmicFilters || [])];
   const luts = {none:'原色',sakura:'日系樱粉',cyan:'晴空青橙',film:'暖调胶片',night:'霓虹夜景'};
   const recipes = [
     ['夏日晴空',{lut:'cyan',mix:72, exposure:2, glow:33,radius:32,threshold:70,shadows:48}],
@@ -33,6 +36,7 @@
     star:['星光','星光效果',['stars','length','angle','bright','rays','points'],{stars:65}],
     prism:['棱镜','局部棱镜',['prism','distance','dispersion','size','direction','x','y'],{prism:55}],
     color:['调色','色彩与影调',['temperature','tint','exposure','curve','hsl','lut','mix']],
+    creative:['创意','G’MIC 创意滤镜',['creative','intensity']],
     recipe:['预设','我的预设',[]]
   };
   const symbols = {
@@ -41,6 +45,7 @@
     star:'<path d="M10.5 3Q11 12 2 13q8.5.5 8.5 9 1-8 8.5-9-7.5-.5-8.5-10Zm8-1v6M16 5h5"/>',
     prism:'<path d="M11 3 1.8 20h18.4zM6 13h6l10-4M12 13l10 1m-10-1 10 6"/>',
     color:'<circle cx="12" cy="8.3" r="5.7"/><circle cx="8.2" cy="15" r="5.7"/><circle cx="15.8" cy="15" r="5.7"/>',
+    creative:'<path d="m3 18 11-11 3 3L6 21zM10 11l3 3M6 3v5M3.5 5.5h5M19 2v4M17 4h4M18 14v6M15 17h6"/>',
     recipe:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/><path d="M17.5 2v9M13 6.5h9"/>',
     undo:'<path d="M4 10h10a6 6 0 0 1 0 12H8M4 10l6-6M4 10l6 6"/>',
     redo:'<path d="M20 10H10a6 6 0 0 0 0 12h6m6-12-6-6m6 6-6 6"/>',
@@ -55,12 +60,20 @@
   const clamp = n => Math.min(1,Math.max(0,n));
   const validNumber = (n,min=0,max=100) => Number.isInteger(n) && n>=min && n<=max;
   const validObject = row => row && typeof row === 'object' && !Array.isArray(row);
+  function withCreative(values) {
+    // Older presets never had either key. A partial pair is an invalid new preset.
+    return 'creative' in values || 'intensity' in values ? values
+      : {...values, creative:defaults.creative, intensity:defaults.intensity};
+  }
   function validSettings(values) {
-    if (!validObject(values) || Object.keys(values).length !== Object.keys(defaults).length) return false;
+    if (!validObject(values)) return false;
+    values = withCreative(values);
+    if (Object.keys(values).length !== Object.keys(defaults).length) return false;
     return Object.keys(defaults).every(key => {
       const value = values[key];
       switch(key) {
         case 'lut': return typeof value==='string' && Object.keys(luts).includes(value);
+        case 'creative': return filters.some(effect=>effect.id===value);
         case 'rays': return [4,6,8,10].includes(value);
         case 'curve': return Array.isArray(value) && value.length===5 && value.every(v=>validNumber(v));
         case 'points': return Array.isArray(value) && value.length<=12 &&
@@ -78,7 +91,7 @@
   function loadRecipes() {
     try {
       const list = JSON.parse(localStorage.getItem('gy:recipes'));
-      if (validRecipes(list)) return list;
+      if (validRecipes(list)) return list.map(row=>({name:row.name,values:withCreative(row.values)}));
     } catch { /* No local presets available. */ }
     return [];
   }
@@ -134,9 +147,10 @@
     const card = $('.dv-card'), tip = $('.dv-tip'), status = $('.dv-busy');
     const engine = developIO.renderer(), draft = document.createElement('canvas');
     const undo = [], redo = [];
-    const exported = new Map();
-    // Device exports do not count as album copies. Track committed batch writes separately.
-    const copied = new Map();
+    // Save history is scoped to this session. Undoing an adjustment or changing
+    // output size must not lose the progress of an earlier batch.
+    const exported = new Map(); // settings -> photos written to either destination
+    const copied = new Map();   // size + settings -> photos committed to the album
     let values = clone(defaults), last = initial, recipesLocal = loadRecipes();
     let tool = 'black', color = 'balance', band = 0, node = 2, index = 0, size;
     let disposed = false, ready = false, painting, pending, revision = 0, loading = 0;
@@ -197,6 +211,7 @@
     // Discard stale jobs when switching photos, keep only the newest slider value.
     function request(quick = false) {
       if (!ready || disposed || exporting) return;
+      control('save').disabled = true;
       pending = {quick, settings:clone(values), id:loading, revision:++revision};
       if (!painting) painting = Promise.resolve().then(paint);
     }
@@ -204,9 +219,13 @@
       while (pending && !disposed) {
         const job = pending;
         pending = null;
+        const creative = job.settings.creative!=='none' && job.settings.intensity>0;
+        const progress = creative && setTimeout(()=>{
+          if (!disposed && job.revision===revision) setStatus('正在应用 G’MIC 滤镜…');
+        },420);
         try {
           const image = await engine.run(job.quick ? draft : original, job.settings);
-          if (job.id!==loading || disposed) continue;
+          if (job.id!==loading || disposed || job.settings.creative!==values.creative) continue;
           if (edited.width!==image.width || edited.height!==image.height) {
             edited.width = image.width;
             edited.height = image.height;
@@ -216,11 +235,13 @@
             control('save').disabled = false;
             setStatus('');
           }
-        } catch {
+        } catch (error) {
           if (!disposed && job.revision===revision) {
-            setStatus('预览失败，请重试或改用较小的照片');
+            setStatus(creative ? error.message || '创意滤镜预览失败，请重新点选或切换至原色' : '预览失败，请重试或改用较小的照片');
             control('save').disabled = true;
           }
+        } finally {
+          if (creative) clearTimeout(progress);
         }
       }
       painting = null;
@@ -272,7 +293,7 @@
         const key = input.dataset.field, value = field(key);
         input.value = value;
         const number = key==='exposure' ? (value/10).toFixed(1) : value;
-        const suffix = key==='angle'||key==='direction' ? '°' : '';
+        const suffix = key==='angle'||key==='direction' ? '°' : key==='intensity' ? '%' : '';
         const sign = +input.min<0 && value>0 ? '+' : '';
         input.nextElementSibling.textContent = sign+number+suffix;
         input.style.setProperty('--fill',100*(value-input.min)/(input.max-input.min)+'%');
@@ -293,7 +314,7 @@
       }
     }
     function thumbnails() {
-      if (!ready) return;
+      if (!ready || !$('.dv-swatch canvas')) return;
       const canvas = document.createElement('canvas');
       const width = 136, height = 108;
       const scale = Math.max(width/original.width,height/original.height);
@@ -323,6 +344,18 @@
         `<button class="dv-swatch" data-lut="${key}" aria-pressed="${values.lut===key}"><canvas></canvas>${name}</button>`).join('')}</div>`+
         range('mix')+'<p>点选色板后调节强度。缩略图展示单独应用 LUT 的效果。</p>';
     }
+    function creativeControls() {
+      return range('intensity') + `<div class="dv-filters" role="group" aria-label="创意滤镜">
+        ${filters.map(({id,name})=>`<button data-creative="${id}">
+          <img src="assets/creative/${id}.webp" alt=""><span>${name}</span></button>`).join('')}
+        </div><p class="dv-filter-note" aria-live="polite"></p>`;
+    }
+    function selectFilter() {
+      const selected = filters.find(effect=>effect.id===values.creative);
+      for (const item of all('[data-creative]')) item.setAttribute('aria-pressed',item.dataset.creative===selected.id);
+      $('[data-field=intensity]').disabled = selected.id==='none';
+      $('.dv-filter-note').textContent = selected.hint;
+    }
     function inspector(keepScroll = false) {
       const previous = panel.scrollTop;
       for (const item of all('[data-tool]')) item.setAttribute('aria-pressed',item.dataset.tool===tool);
@@ -347,6 +380,7 @@
           body = '<div class="dv-hint">'+(split?'关闭分屏后可拖动棱镜中心':'轻点或拖动画面，移动棱镜中心')+'</div>'+keys.map(range).join('');
           break;
         case 'color': body = colorControls(); break;
+        case 'creative': body = creativeControls(); break;
         case 'recipe':
           body = `<div class="dv-samples dv-looks">${recipes.map(([name,patch],i)=>
             `<button class="dv-swatch" data-look="${i}" aria-pressed="${equal(values,{...defaults,...patch})}"><canvas></canvas>${name}</button>`).join('')}</div>
@@ -357,12 +391,14 @@
             ${recipesLocal.length?'':'<p>把常用的光效与调色存成一组参数，下一张照片可直接套用。</p>'}`;
           break;
       }
+      panel.classList.toggle('dv-creative',tool==='creative');
       panel.innerHTML = `<div class="dv-heading"><h3>${tool==='recipe'?'主题预设':title}</h3>
         ${recommended?button('suggest','推荐参数',icon('shine',15)+'推荐'):''}
         ${tool!=='recipe'?button('section','重置本项','重置'):''}</div>${body}`;
       all('[data-apply] span').forEach((item,i)=>item.textContent=recipesLocal[i].name);
       all('[data-band] i').forEach((item,i)=>item.style.background=hues[i]);
       if (color==='lut' && tool==='color' && values.lut==='none') $('[data-field=mix]').disabled = true;
+      if (tool==='creative') selectFilter();
       updateSliders();
       thumbnails();
       panel.scrollTop = keepScroll?previous:0;
@@ -388,7 +424,8 @@
       field(key,Number(e.target.value));
       updateSliders();
       if (key==='x'||key==='y') markers();
-      request(true);
+      // Keep the full-size filtered preview cached when only blending changes.
+      request(key!=='intensity');
     };
     panel.onchange = e => { if (e.target.dataset.field) commit(); };
     // Horizontal position selects one of the five tonal control points.
@@ -543,7 +580,7 @@
     function back() {
       if (exporting) return true;
       if (!overlay.hidden) dismiss();
-      else if (last!==initial && photos.some(photo=>exported.get(photo)!==last) &&
+      else if (last!==initial && photos.some(photo=>!exported.get(last)?.has(photo)) &&
           !recipesLocal.some(recipe=>equal(recipe.values,values))) {
         sheet('还有未保存的调整',`<p>退出后会丢弃本次未保存的参数。原图始终保留。</p>
           ${button('resume','继续修图')}${button('recipe','保存参数')}${button('discard','放弃调整并退出')}`);
@@ -551,7 +588,7 @@
       return true;
     }
     function namePreset() {
-      sheet('保存参数',`<p>保留所有光效、亮点位置与调色，在「预设」里套用到其他照片。</p>
+      sheet('保存参数',`<p>保留创意滤镜、光效、亮点位置与调色，在「预设」里套用到其他照片。</p>
         <input id="dv-name" aria-label="预设名称" type="text" maxlength="24" placeholder="例如  海边逆光">
         <p class="dv-error" role="alert"></p>${button('store','保存预设')}`);
       $('#dv-name').onkeydown = e=>{ if (e.key==='Enter' && !e.isComposing) store(); };
@@ -604,6 +641,8 @@
       const snapshot = JSON.stringify(settings);
       const count = batch.length;
       const copyKey = edge + ':' + snapshot;
+      const completed = exported.get(snapshot) || new Set();
+      const copies = copied.get(copyKey) || new Set();
       let written = 0, skipped = 0, failed = 0, firstFailure, message;
       function summary() {
         const parts = ['已保存 '+written+' 张'];
@@ -617,7 +656,7 @@
         await painting;
         for (const [i,photo] of batch.entries()) {
           if (stopRequested) break;
-          if (count>1 && copied.get(photo)===copyKey) {
+          if (count>1 && copies.has(photo)) {
             skipped++;
             continue;
           }
@@ -639,13 +678,19 @@
               publish:source?.publish==='blocked'?'blocked':'private'
             },[jpeg]);
             written++;
-            if (count>1) copied.set(photo,copyKey);
+            if (count>1) {
+              copies.add(photo);
+              copied.set(copyKey, copies);
+            }
           } else {
             $('#dv-progress').textContent = '请在系统中选择保存位置';
             message = await developIO.exportFile(jpeg);
           }
           // One device export only covers the current photo in a batch.
-          if (local || message) exported.set(photo,snapshot);
+          if (local || message) {
+            completed.add(photo);
+            exported.set(snapshot, completed);
+          }
         }
         if (local) {
           const stopped = written+skipped+failed<count;
@@ -686,6 +731,14 @@
       if (d.tool) { tool=d.tool; return inspector(); }
       if (d.color) { color=d.color; return inspector(); }
       if (d.lut) return change({lut:d.lut});
+      if (d.creative && filters.some(effect=>effect.id===d.creative)) {
+        values.creative = d.creative;
+        if (d.creative==='none' || !values.intensity) values.intensity = defaults.intensity;
+        commit();
+        selectFilter();
+        updateSliders();
+        return;
+      }
       if (d.node!==undefined) { node=+d.node; return updateSliders(); }
       if (d.band!==undefined) { band=+d.band; return inspector(true); }
       if (d.rays) return change({rays:+d.rays,stars:values.stars || 65});

@@ -179,11 +179,16 @@ final class PeerLink implements AutoCloseable {
 
     static boolean send(InetAddress address, int port, String fingerprint, String pin, String name,
                         File file, AtomicReference<Socket> active) throws IOException {
-        return send(address, port, fingerprint, pin, name, file, active, null);
+        return send(address, port, fingerprint, pin, name, file, active, null, null);
+    }
+
+    static final class OriginalChanged extends IOException {
+        OriginalChanged() { super("本机原图校验失败"); }
     }
 
     static boolean send(InetAddress address, int port, String fingerprint, String pin, String name,
-                        File file, AtomicReference<Socket> active, InetAddress localAddress) throws IOException {
+                        File file, AtomicReference<Socket> active, InetAddress localAddress,
+                        String receivedHash) throws IOException {
         if (!local(address) || (localAddress != null && !local(localAddress))) {
             throw new IOException("只支持局域网私有地址");
         }
@@ -200,6 +205,10 @@ final class PeerLink implements AutoCloseable {
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
             transfer(file, length, raw, hash, null);
+            // Reuse the preflight digest. A changed local copy must never be
+            // advertised as a new original to the next device.
+            byte[] digest = hash.digest();
+            if (receivedHash != null && !receivedHash.equalsIgnoreCase(hex(digest))) throw new OriginalChanged();
             SSLContext context = SSLContext.getInstance("TLS");
             context.init(new KeyManager[0], new TrustManager[]{trust}, null);
             if (localAddress != null) raw.bind(new InetSocketAddress(localAddress, 0));
@@ -223,7 +232,7 @@ final class PeerLink implements AutoCloseable {
                 socket.setSoTimeout(IDLE_MS);
                 out.writeUTF(name);
                 out.writeLong(length);
-                out.write(hash.digest());
+                out.write(digest);
                 out.flush();
                 switch (in.readUnsignedByte()) {
                     case 'D': return false;

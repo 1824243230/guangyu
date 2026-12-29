@@ -120,6 +120,37 @@ test('Light palette, HEX / HSV, split orientation, canvas paint and manual save 
   await ctl('mine');await click('[data-remove-light="1"]');await ctl('delete');
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage['gy:lights']).length),1);
 });
+
+test('A hue entered while the lamp is white survives blur and the next saturation edit',async t=>{
+  const {page,tab,click,input,read}=await open(t);
+  await tab('color');
+  await input('[data-hex]','#FFFFFF');
+  await click('[data-value=hsv]');
+  await input('[data-channel="0"]',120);
+  await page.$eval('[data-channel="0"]',el=>el.dispatchEvent(new Event('change',{bubbles:true})));
+  assert.equal(await page.$eval('[data-channel="0"]',el=>el.value),'120');
+  await input('[data-channel="1"]',100);
+  assert.equal(await read('.lt-readout small'),'#00FF00');
+});
+
+test('Emergency double tap darkens a locked light without enabling accidental relighting',async t=>{
+  const {page,ctl,click,native,back}=await open(t);
+  await ctl('settings');
+  await click('[data-opt=locked]');
+  await back();
+  await ctl('start');
+  await page.mouse.click(72,144,{count:2});
+  assert.deepEqual(await native(),[true,0,true]);
+  await page.mouse.click(72,144);
+  assert.equal(await page.$eval('.lt-hud',el=>el.hidden),true);
+  await page.mouse.down();
+  await page.waitForSelector('.lt-hud:not([hidden])');
+  await page.mouse.up();
+  await click('.lt-hud [data-l=dark]');
+  assert.deepEqual(await native(),[true,40,true]);
+  await back();
+  assert.deepEqual(await native(),[false,0,false]);
+});
 test('Freeze retains the same frame, custom image is local, pattern and text work after return',async t=>{
   const {page,tab,ctl,read,click,input,back}=await open(t);
   await tab('effect');await click('[data-effect=magic]');await ctl('freeze');

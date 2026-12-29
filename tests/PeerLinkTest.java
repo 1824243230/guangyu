@@ -104,8 +104,13 @@ public class PeerLinkTest {
             rejected("指纹", () -> PeerLink.send(LOCAL, port, full.substring(0, 15), PIN, NAME, file, active));
             rejected("指纹不符", () -> PeerLink.send(LOCAL, port, wrong, PIN, NAME, file, active));
             rejected("配对码错误", () -> PeerLink.send(LOCAL, port, full, "111111", NAME, file, active));
+            byte[] damaged = bytes.clone();
+            damaged[40] ^= 1;
+            Files.write(file.toPath(), damaged);
+            rejected("原图校验", () -> PeerLink.send(LOCAL, port, full, PIN, NAME, file, active, LOCAL, checksum));
             assert count.get() == 0 && lookups.get() == 0;
-            assert PeerLink.send(LOCAL, port, shortCode, PIN, NAME, file, active, LOCAL);
+            Files.write(file.toPath(), bytes);
+            assert PeerLink.send(LOCAL, port, shortCode, PIN, NAME, file, active, LOCAL, checksum);
             assert active.get() == null;
             assert !PeerLink.send(LOCAL, port, full, PIN, NAME, file, active);
             assert lookups.get() == 2 && count.get() == 1 && !file.exists();

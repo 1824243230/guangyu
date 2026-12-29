@@ -65,6 +65,47 @@ test('Purging a later deletion keeps earlier trash positions correct and release
   assert.deepEqual(result, ['bcef',[false,true,true,false,true,true]]);
 });
 
+test('Purging the final two batches keeps the latest album details and restriction on older photos', async t => {
+  const page = await open(t);
+  const result = await page.evaluate(async () => {
+    const album = await createAlbum('abcdef');
+    const first = await removeBatch(album, 'ad'), second = await removeBatch(album, 'ce');
+    await library.save({...album, title:'新标题', notes:'更新后的备注', publish:'blocked'});
+    const last = await removeBatch(album, 'bf');
+    const updated = await library.purge(last);
+    const older = await library.purge(second);
+    const restored = await library.restore(first);
+    return [names(restored), restored.title, restored.notes, restored.publish,
+      updated?.id === second && updated?.album.title, older?.id === first && older?.album.title,
+      await Promise.all(album.photos.map(p => library.full(p.id).then(()=>true,()=>false)))];
+  });
+  assert.deepEqual(result, ['ad','新标题','更新后的备注','blocked','新标题','新标题',[true,false,false,true,false,false]]);
+});
+
+test('A clock correction between launches does not reverse the order of recycle batches', async t => {
+  const page = await open(t);
+  const first = await page.evaluate(async () => {
+    const album = await createAlbum('abcdef');
+    const now = Date.now;
+    Date.now = () => now() + 86400000;
+    try { return await removeBatch(album, 'ad'); }
+    finally { Date.now = now; }
+  });
+  await page.reload();
+  await page.waitForSelector('.hero');
+  const result = await page.evaluate(async first => {
+    const [album] = await library.load();
+    await library.save({...album, title:'新标题', publish:'blocked'});
+    await library.recycle(album.id);
+    const list = await library.trash();
+    await library.restore(first);
+    const restored = await library.restore(list.find(item => item.id !== first).id);
+    return [list.map(t=>t.whole), list[0].deletedAt < list[1].deletedAt,
+      restored.photos.map(p=>p.name).join(''), restored.title, restored.publish];
+  },first);
+  assert.deepEqual(result, [[true,false],true,'abcdef','新标题','blocked']);
+});
+
 test('An explicitly changed cover or photo order survives restoring an older deletion', async t => {
   const page = await open(t);
   const result = await page.evaluate(async () => {

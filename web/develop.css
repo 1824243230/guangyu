@@ -57,7 +57,7 @@
 .dv-bar button {padding:0 14px;white-space:nowrap;touch-action:none}
 .dv-bar [aria-pressed=true] {background:var(--dv-fill)}
 .dv-side {grid-area:side;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);border-left:1px solid var(--dv-line);background:#151a24}
-.dv-tools {display:grid;grid-template-columns:repeat(6,1fr);padding:13px 11px 12px;border-bottom:1px solid var(--dv-line);background:var(--dv-base);color:var(--dv-sub)}
+.dv-tools {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:13px 11px 12px;border-bottom:1px solid var(--dv-line);background:var(--dv-base);color:var(--dv-sub)}
 .dv-tools button {flex-direction:column;font-size:12px;gap:5px;min-height:61px;position:relative}
 .dv-tools button[aria-pressed=true] {background:var(--dv-fill)}
 .dv-tools button svg:not([width]) {width:23px;height:23px}
@@ -117,6 +117,27 @@
 .dv-swatch {flex-direction:column;font-size:12px;min-width:0;color:var(--dv-sub)}
 .dv-swatch canvas {display:block;width:100%;border-radius:9px;aspect-ratio:1.17;object-fit:cover}
 .dv-swatch[aria-pressed=true] canvas {outline:2px solid var(--dv-accent);outline-offset:1px}
+.dv-creative .dv-heading {margin-bottom:0}
+.dv-creative .dv-heading h3 {font-family:system-ui,var(--font)}
+.dv-creative .dv-slider {grid-template-columns:auto minmax(0,1fr) 3em;gap:10px;min-height:42px;padding:0}
+.dv-creative .dv-slider input {grid-column:2;grid-row:1}
+.dv-creative .dv-slider output {grid-column:3}
+.dv-filters {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px 8px;margin:9px 2px 0}
+.dv-filters button {flex-direction:column;gap:5px;min-width:0;font-size:12px;line-height:1.4;color:#c5cfdf}
+.dv-filters img {width:100%;aspect-ratio:1.12;border-radius:10px;background:#273142;outline:2px solid transparent;outline-offset:1px}
+.dv-filters span {max-width:100%;overflow-wrap:anywhere}
+.dv-filters [aria-pressed=true] img {outline-color:var(--dv-accent);box-shadow:0 3px 14px #70cfff33}
+.dv-filters [aria-pressed=true] span {font-weight:650}
+:root[data-motion=on] .dv-filters img {transition:outline-color .18s,box-shadow .18s,transform .18s}
+:root[data-motion=on] .dv-filters [aria-pressed=true] img {transform:translateY(-1px)}
+.dv-panel .dv-filter-note {margin-top:13px}
+@media(min-height:700px) and (orientation:landscape), (min-height:700px) and (min-width:1101px) {
+  .dv-filters {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 0}
+  .dv-filters button {flex-direction:row;justify-content:flex-start;padding:7px;gap:10px;
+    font-size:13px;background:#222a39;border-radius:14px}
+  .dv-filters img {width:clamp(56px,calc(18vh - 70px),84px);max-width:calc(100% - 5em);aspect-ratio:1}
+  .dv-filters [aria-pressed=true] {background:var(--dv-fill)}
+}
 .dv-recipe {gap:4px;background:#202735;border-radius:12px;padding:3px 8px;margin-bottom:6px}
 .dv-recipe button:first-child {min-width:0;flex:1;justify-content:start;padding:0 8px}
 .dv-recipe span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -150,12 +171,34 @@
   .dv-panel p {margin-top:8px}
   .dv-curve {height:124px}
   .dv-colors {margin:3px 0 8px}
+  .dv-filters {row-gap:8px;margin-top:5px}
+  .dv-filters img {aspect-ratio:1.25;max-height:84px}
+}
+@media(max-height:750px) and (max-width:559px), (max-height:440px) and (orientation:landscape) {
+  .dv-creative .dv-slider {min-height:36px}
+  .dv-creative .dv-slider input {height:36px}
+  .dv-filters {gap:6px;margin-top:3px}
+  .dv-filters button {gap:3px;font-size:11px}
+  .dv-filters img {aspect-ratio:1.45;max-height:46px;border-radius:8px}
+}
+@media(max-height:710px) and (max-width:559px) {
+  .dv-creative {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-content:start;align-items:center;column-gap:9px}
+  .dv-creative .dv-heading {display:contents}
+  .dv-creative .dv-heading h3 {font-size:13px}
+  .dv-creative .dv-heading button {grid-column:3;grid-row:1;padding-left:0}
+  .dv-creative .dv-slider {grid-column:2;grid-row:1;grid-template-columns:0 minmax(0,1fr) 3em;gap:4px}
+  .dv-creative .dv-slider span {display:none}
+  .dv-creative .dv-slider output {font-size:12px}
+  .dv-filters,.dv-filter-note {grid-column:1/-1}
 }
 @media(min-width:620px) and (max-width:1100px) and (orientation:portrait) {
   .dv-shell[open] {grid-template-rows:auto minmax(0,1fr) min(38%,400px)}
   .dv-panel {width:min(95%,790px);margin:auto;height:100%}
   .dv-tools {padding:10px 5%}
   .dv-slider {min-height:54px;gap:22px;font-size:14px}
+}
+@media(orientation:portrait) and (min-width:620px) and (max-height:1020px) {
+  .dv-filters {grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}
 }
 @media(max-width:940px),(max-height:550px) {
   .dv-top {gap:4px;padding:5px 13px 5px 6px}
@@ -189,4 +232,7 @@
   .dv-top [data-do=save] {padding:0 11px}
   .dv-bar button,.dv-swatch {font-size:11px}
   .dv-bar button {padding:0 4px}
+  .dv-tools {padding-inline:4px}
+  .dv-filters {column-gap:6px}
+  .dv-filters button {font-size:11px}
 }

@@ -4,7 +4,7 @@
   const $ = selector => document.querySelector(selector);
   const main = $('#main');
   const sheet = $('#sheet');
-  const version = '1.7.4';
+  const version = '1.7.6';
   const nav = [
     ['home', '首页', 'home'], ['albums', '作品集', 'album'], ['categories', '分类', 'grid'],
     ['likes', '收藏', 'heart'], ['studio', '工作台', 'studio']
@@ -118,8 +118,17 @@
     const index = new Map(albumOrder.map((id,i)=>[id,i]));
     return items.sort((a,b)=>(index.get(a.id) ?? -1)-(index.get(b.id) ?? -1));
   }
-  function photos(items = albums()) {
-    return items.flatMap(a => a.photos.map(p => ({ ...p, albumTitle: a.title, albumId: a.id })));
+  function photoCount(items) {
+    return items.reduce((total,a)=>total+a.photos.length,0);
+  }
+  function photos(items, include) {
+    // Search, favorites and selection usually return only a few photos.
+    // Only allocate viewer records for the ones we will actually display.
+    const result = [];
+    for (const a of items) for (const p of a.photos) {
+      if (!include || include(p)) result.push({...p, albumTitle:a.title, albumId:a.id});
+    }
+    return result;
   }
   function esc(str = '') {
     return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -296,7 +305,7 @@
   }
   function photoGrid(items) {
     const offset = visiblePhotos.length;
-    visiblePhotos.push(...items);
+    visiblePhotos = visiblePhotos.concat(items);
     return `<div class="photo-grid ${page.name==='gallery'?'layout-'+layout:''}">${items.map((p, index) => `
       <article class="photo-card">
         <button class="open-photo" data-photo="${index + offset}" aria-label="查看 ${esc(p.name)}">
@@ -319,11 +328,13 @@
   }
   // Favorites stay private. Resolve selections against current permissions
   // each time, including after restoring a photo or a portable backup.
-  function eligible() {
-    return photos(userAlbums.filter(a=>a.publish==='public'));
+  function eligible(include) {
+    return photos(userAlbums.filter(a=>a.publish==='public'),include);
   }
   function pickedPhotos() {
-    const index = new Map(eligible().map(p=>[p.id,p]));
+    if (!picks.length) return [];
+    const chosen = new Set(picks.map(p=>p.id));
+    const index = new Map(eligible(p=>chosen.has(p.id)).map(p=>[p.id,p]));
     return picks.filter(w=>index.has(w.id)).map(w=>({
       ...index.get(w.id), title:w.title||'',caption:w.caption||''
     }));
@@ -357,7 +368,7 @@
   }
   function masterGrid(list) {
     const offset=visiblePhotos.length;
-    visiblePhotos.push(...list);
+    visiblePhotos = visiblePhotos.concat(list);
     return `<div class="master-grid count-${list.length}">${list.map((p,i)=>
       `<button class="master-item" data-photo="${i+offset}"><img src="${p.thumb}" loading="lazy" alt="${esc(p.title||p.albumTitle)}">
       <span><b>${esc(p.title||p.albumTitle)}</b>${p.caption?`<small>${esc(p.caption)}</small>`:''}</span></button>`).join('')}</div>`;
@@ -374,7 +385,7 @@
   function curationPage() {
     const selected=pickedPhotos();
     const ids=new Set(selected.map(p=>p.id));
-    const candidates=eligible().filter(p=>!ids.has(p.id));
+    const candidates=eligible(p=>!ids.has(p.id));
     const controls=selected.length ? `<button class="primary exhibit" data-action="exhibit">${icon('screen',17)}展示</button>` : '';
     const rows=list=>`<div class="curated">${list.map(p=>`<article>
       <img src="${p.thumb}" alt="" loading="lazy">${pickButton(p.id)}
@@ -435,7 +446,10 @@
           updateAlbum(album);
           entry.liked.forEach(id=>likes.add(id));
           write('likes',[...likes]);
-        } else await library.purge(id);
+        } else {
+          const updated = await library.purge(id);
+          if (updated) trashEntries = trashEntries.map(e=>e.id===updated.id ? updated : e);
+        }
         trashEntries=trashEntries.filter(e=>e.id!==id);
         return ()=>{render();toast('已'+verb);};
       },!restore);
@@ -571,7 +585,7 @@
         <button data-action="curate">${icon('shine',17)}代表作品</button>`);
       actions.push(`<button data-action="trash">${icon('history',17)}回收站</button>`);
     }
-    return titleBar(title, byPhoto ? photos(subset).length : subset.length, switcher + sort, !!scoped) +
+    return titleBar(title, byPhoto ? photoCount(subset) : subset.length, switcher + sort, !!scoped) +
       (actions.length ? `<div class="arrange-bar">${actions.join('')}</div>` : '') +
       (!scoped && items.length ? pills(fromCategories(items), page.filter || '', 'filter') : '') +
       (subset.length ? (byPhoto ? photoGrid(photos(subset)) : albumGrid(subset)) : empty('还没有相册', true));
@@ -596,7 +610,7 @@
   }
   function likesPage(items) {
     const favAlbums = items.filter(a => likes.has(a.id));
-    const favPhotos = photos(items).filter(p => likes.has(p.id));
+    const favPhotos = photos(items,p => likes.has(p.id));
     if (!favAlbums.length && !favPhotos.length) return titleBar('我的收藏') + empty('轻点爱心，把喜欢的相册或照片留在这里');
     return titleBar('我的收藏') +
       (favAlbums.length ? `<section>${heading('相册')}${albumGrid(favAlbums)}</section>` : '') +
@@ -636,7 +650,7 @@
     if (!q) return items.some(a => a.tags.length) ? heading('按标签查找') + tagList(items) : '';
     const matches = str => str.toLowerCase().includes(q);
     const list = items.filter(a => [a.title,a.category,a.date,...a.tags,...Object.keys(extra).map(k=>a[k])].filter(Boolean).some(matches));
-    const found = photos(items).filter(p => matches(p.name));
+    const found = photos(items,p => matches(p.name));
     if (!list.length && !found.length) return empty('没有找到相关相册或照片，换个关键词试试');
     return (list.length ? `<section>${heading('相册')}${albumGrid(list)}</section>` : '') +
       (found.length ? `<section>${heading('照片')}${photoGrid(found)}</section>` : '');
@@ -692,17 +706,22 @@
     hint.textContent = copied ? '微信号已复制，打开微信「添加朋友」即可搜索。' : '自动复制不可用，请长按微信号手动复制。';
     hint.classList.toggle('copied', copied);
   }
-  function about() {
+  function about(items) {
     const samples = sampleAlbums();
-    const remaining = photos(samples).length;
-    const removed = photos(examples).length - remaining;
+    const remaining = photoCount(samples);
+    const removed = photoCount(examples) - remaining;
+    let liked = 0;
+    for (const album of items) {
+      if (likes.has(album.id)) liked++;
+      for (const p of album.photos) if (likes.has(p.id)) liked++;
+    }
     return `<div class="profile">
       ${titleBar('个人简介与设置', '', '', true)}
       <section><div class="identity"><img src="${photoCard.avatar()}" alt="">
         <div><h2>${esc(profile.name)}</h2><p>${esc(profile.intro)}</p></div>
         ${iconButton('profile','edit','编辑首页介绍')}</div>
-        <div class="stats"><div><b>${userAlbums.length}</b>本地相册</div><div><b>${photos(userAlbums).length}</b>导入照片</div>
-        <div><b>${albums().concat(photos()).filter(v => likes.has(v.id)).length}</b>收藏</div></div></section>
+        <div class="stats"><div><b>${userAlbums.length}</b>本地相册</div><div><b>${photoCount(userAlbums)}</b>导入照片</div>
+        <div><b>${liked}</b>收藏</div></div></section>
       <section class="settings">
         <button data-action="card"><span>摄影师名片<small>${esc(photoCard.name() || '设置头像、联系方式和二维码')}</small></span>
           ${icon('qr',23)}</button>
@@ -907,9 +926,9 @@
   }
   function sampleDialog(restore) {
     const current = sampleAlbums();
-    const count = photos(current).length;
+    const count = photoCount(current);
     const message = restore
-      ? `恢复并显示已删除的 ${photos(examples).length - count} 张示例照片？之前移除的收藏不会恢复。`
+      ? `恢复并显示已删除的 ${photoCount(examples) - count} 张示例照片？之前移除的收藏不会恢复。`
       : `删除全部 ${current.length} 本示例相册和其中的 ${count} 张照片？相关收藏也会移除。`;
     form(restore ? '恢复已删除的示例' : '删除全部示例相册',
       `<p>${message}</p><p>${restore ? '' : '可在设置中恢复。'}不影响导入的照片和原件。</p>`,
@@ -1035,7 +1054,7 @@
         case 'save-album': return photoExport.open(album.photos);
         case 'batch-save': return photoExport.open(album.photos.filter(p=>page.selection.has(p.id)));
         case 'batch-edit': {
-          const batch = photos([album]).filter(p => page.selection.has(p.id));
+          const batch = photos([album],p => page.selection.has(p.id));
           if (batch.length) editPhotos(batch[0], batch);
           return;
         }

@@ -259,6 +259,12 @@ public final class NikonCameraTest {
         refused(() -> NikonCamera.pairingCode(new byte[]{0}));
         refused(() -> NikonCamera.pairingCode("1234 4321".getBytes(StandardCharsets.US_ASCII)));
         assert "0007".equals(NikonCamera.pairingCode("0007".getBytes(StandardCharsets.UTF_16LE)));
+        // A leading zero belongs to the four raw digits, even with a one-byte count.
+        assert "0582".equals(NikonCamera.pairingCode(new byte[]{4,0,5,8,2}));
+        assert "0000".equals(NikonCamera.pairingCode(new byte[]{4,0,0,0,0}));
+        assert "0582".equals(NikonCamera.pairingCode(new byte[]{4,0,0,5,8,2}));
+        assert "0582".equals(NikonCamera.pairingCode(new byte[]{4,0,0,0,0,5,8,2}));
+        refused(() -> NikonCamera.pairingCode(new byte[]{4,1,0,5,8,2}));
     }
 
     public static void main(String[] args) throws Exception {
