@@ -134,7 +134,8 @@
     const card = $('.dv-card'), tip = $('.dv-tip'), status = $('.dv-busy');
     const engine = developIO.renderer(), draft = document.createElement('canvas');
     const undo = [], redo = [];
-    let values = clone(defaults), last = initial, saved = initial, recipesLocal = loadRecipes();
+    const exported = new Map();
+    let values = clone(defaults), last = initial, recipesLocal = loadRecipes();
     let tool = 'black', color = 'balance', band = 0, node = 2, index = 0, size;
     let disposed = false, ready = false, painting, pending, revision = 0, loading = 0;
     let exporting = false, stopRequested = false, outputAlbum, edge = 3200;
@@ -540,7 +541,8 @@
     function back() {
       if (exporting) return true;
       if (!overlay.hidden) dismiss();
-      else if (last!==initial && last!==saved) {
+      else if (last!==initial && photos.some(photo=>exported.get(photo)!==last) &&
+          !recipesLocal.some(recipe=>equal(recipe.values,values))) {
         sheet('还有未保存的调整',`<p>退出后会丢弃本次未保存的参数。原图始终保留。</p>
           ${button('resume','继续修图')}${button('recipe','保存参数')}${button('discard','放弃调整并退出')}`);
       } else close();
@@ -570,7 +572,6 @@
       if (recipesLocal.some(r=>r.name===name)) return $('.dv-error').textContent='已有同名预设，请换一个名称';
       if (recipesLocal.length>=60) return $('.dv-error').textContent='已保存 60 组参数，请先删除不常用的预设';
       if (saveList([{name,values:clone(values)},...recipesLocal])) {
-        saved = JSON.stringify(values);
         say('已保存，可在「预设」中使用');
       }
     }
@@ -598,6 +599,7 @@
       stopRequested = false;
       const batch = local ? photos : [photos[index]];
       const settings = clone(values);
+      const snapshot = JSON.stringify(settings);
       const count = batch.length;
       let written = 0, message;
       sheet('正在生成 JPEG',`<p id="dv-progress" role="status"></p>${count>1?button('stop','完成当前照片后停止'):''}`);
@@ -619,9 +621,10 @@
             $('#dv-progress').textContent = '请在系统中选择保存位置';
             message = await developIO.exportFile(jpeg);
           }
+          // One device export only covers the current photo in a batch.
+          if (local || message) exported.set(photo,snapshot);
         }
         if (local) message = (written<count?'已停止，':'')+'已保存 '+written+' 张至「作品集 → 暗房副本」';
-        if (local ? written===count : message) saved = JSON.stringify(settings);
         dismiss();
         say(message || '已取消导出');
       } catch (error) {

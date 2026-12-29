@@ -421,3 +421,13 @@ test('Rejecting pairing, Android Back and leaving the foreground stop Nikon with
   assert.deepEqual(await page.evaluate(() => [receiver.live, receiver.connects.length, receiver.shots.length]),
     [false, 2, 1]);
 });
+
+test('Cancelling QR image selection leaves the transfer screen open', async t => {
+  const {page,click}=await openApp(t);
+  await click('.lan-tabs [data-mode=send]');
+  const [picker]=await Promise.all([page.waitForFileChooser(),click('.lan-scan')]);
+  await picker.cancel();
+  assert.ok(await page.$('dialog.lan[open] #lan-scan'));
+  await page.evaluate(()=>handleAndroidBack());
+  assert.equal(await page.$('dialog.lan[open]'),null);
+});

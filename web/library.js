@@ -183,11 +183,25 @@
     return album && display(album);
   }
 
+  // After a manual reorder, recovered photos go behind the newly arranged
+  // ones. Keep each deleted batch in its own relative order.
+  function keepOrder(album, tx) {
+    const trash = tx.objectStore('trash');
+    const request = trash.getAll();
+    request.onsuccess = () => {
+      for (const entry of request.result) {
+        if (entry.album.id !== album.id) continue;
+        entry.positions = entry.album.photos.map((_,i) => album.photos.length + i);
+        trash.put(entry);
+      }
+    };
+  }
   async function cover(albumId, photoId) {
-    const album = await run('albums', albumId, (current, albums) => {
+    const album = await run('albums', albumId, (current, albums, _, tx) => {
       if (!current) throw new LibraryError('相册不存在');
       const index = current.photos.findIndex(photo => photo.id === photoId);
       if (index < 0) throw new LibraryError('照片不存在');
+      if (index) keepOrder(current, tx);
       current.photos.unshift(...current.photos.splice(index, 1));
       albums.put(current);
       return current;
@@ -196,11 +210,12 @@
   }
 
   async function reorder(albumId, ids) {
-    return display(await run('albums',albumId,(album,store) => {
+    return display(await run('albums',albumId,(album,store,_,tx) => {
       const map = new Map(album?.photos.map(p=>[p.id,p]));
       if (!album || ids.length !== map.size || new Set(ids).size !== ids.length || ids.some(id=>!map.has(id))) {
         throw new LibraryError('照片排序已变化，请重新打开相册');
       }
+      if (ids.some((id,i) => album.photos[i].id !== id)) keepOrder(album, tx);
       album.photos = ids.map(id=>map.get(id));
       store.put(album);
       return album;
@@ -209,6 +224,7 @@
 
   // Keep original blobs in place. Moving the metadata into trash is atomic,
   // even for a batch that includes the last photo in an album.
+  let lastDeletion = 0;
   async function recycle(albumId, ids, liked = []) {
     const selected = ids && new Set(ids);
     const removed = [], positions = [];
@@ -223,7 +239,8 @@
       if (!removed.length || selected && selected.size !== removed.length) throw new LibraryError('照片列表有变，请重试');
       const keys = removed.map(p=>p.id);
       if (!keep.length) keys.push(albumId);
-      tx.objectStore('trash').add({id:uniqueId('trash'),deletedAt:Date.now(),whole:!keep.length,positions,
+      lastDeletion = Math.max(Date.now(), lastDeletion + 1);
+      tx.objectStore('trash').add({id:uniqueId('trash'),deletedAt:lastDeletion,whole:!keep.length,positions,
         album:{...album,photos:removed},liked:keys.filter(id=>liked.includes(id))});
       if (!keep.length) { store.delete(albumId); return null; }
       album.photos=keep;
@@ -239,29 +256,54 @@
   async function trash() {
     return (await run('trash')).sort((a,b)=>b.deletedAt-a.deletedAt);
   }
-  async function restore(id) {
+  // Each batch records indices in the album as it looked at deletion time.
+  // Swap two consecutive deletions without changing the remaining photos.
+  // An index from the second list skips the i earlier removals to its left.
+  function swapDeletions(first, second) {
+    let i = 0, j = 0;
+    while (i < first.length || j < second.length) {
+      if (j === second.length || i < first.length && first[i] <= second[j] + i) {
+        first[i++] -= j;
+      } else {
+        second[j++] += i;
+      }
+    }
+  }
+  async function takeFromTrash(id, restore) {
     let result;
-    await run('trash', id, (entry, trash, _, tx) => {
+    await run('trash', id, (entry, trash, originals, tx) => {
       if (!entry) throw new LibraryError('该项目已移出回收站');
       const albums = tx.objectStore('albums');
-      const request = albums.get(entry.album.id);
+      const current = restore && albums.get(entry.album.id);
+      const request = trash.getAll();
       request.onsuccess = () => {
-        const current = request.result;
-        result = current || {...entry.album,photos:[]};
-        entry.album.photos.forEach((photo,i) => result.photos.splice(entry.positions[i],0,photo));
-        result.publish = [current?.publish,entry.album.publish].includes('blocked') ? 'blocked' : 'private';
-        albums.put(result);
+        const batches = request.result.filter(t => t.album.id === entry.album.id)
+          .sort((a,b) => a.deletedAt - b.deletedAt || Number(a.whole) - Number(b.whole));
+        const index = batches.findIndex(t => t.id === id);
+        // Undo a restore as the last deletion, or treat a purge as the first.
+        // Rebase other affected batches in the same transaction as the photos.
+        if (restore) {
+          for (const next of batches.slice(index + 1)) {
+            swapDeletions(entry.positions, next.positions);
+            trash.put(next);
+          }
+          result = current.result || {...batches[batches.length - 1].album, photos:[]};
+          entry.album.photos.forEach((photo,i) => result.photos.splice(entry.positions[i],0,photo));
+          result.publish = [result.publish,entry.album.publish].includes('blocked') ? 'blocked' : 'private';
+          albums.put(result);
+        } else {
+          for (const previous of batches.slice(0,index).reverse()) {
+            swapDeletions(previous.positions, entry.positions);
+            trash.put(previous);
+          }
+          entry.album.photos.forEach(p => originals.delete(p.id));
+        }
         trash.delete(id);
       };
     });
-    return display(result);
+    if (restore) return display(result);
   }
-  async function purge(id) {
-    return run('trash',id,(entry,trash,originals) => {
-      if (!entry) throw new LibraryError('该项目已移出回收站');
-      entry.album.photos.forEach(p=>originals.delete(p.id));
-      trash.delete(id);
-    });
-  }
+  const restore = id => takeFromTrash(id, true);
+  const purge = id => takeFromTrash(id, false);
   window.library = { load, save, full, remove, cover, reorder, recycle, trash, restore, purge };
 })();

@@ -25,5 +25,10 @@ dist/preview/*
 !dist/preview/phone-lut.png
 !dist/preview/phone-developer.png
 !dist/preview/tablet-developer.png
+!dist/preview/phone-light.png
+!dist/preview/phone-light-magic.png
+!dist/preview/tablet-light.png
+!dist/preview/tablet-light-color.png
+!dist/preview/tablet-light-shape.png
 node_modules/
 *.log

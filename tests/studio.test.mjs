@@ -322,3 +322,72 @@ test('Studio offline workflow on phone and tablet', async t => {
   await close();
   assert.deepEqual(errors,[]);
 });
+
+test('Quick records suggest the selected Coser’s role without changing manual edits or previous records', async t => {
+  const browser = await puppeteer.launch({executablePath,args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.setViewport(mobile);
+  await page.goto(app.href);
+  const click = selector => page.locator(selector).click();
+  const field = name => '.st-fields [name="'+name+'"]';
+  const fill = (name,value) => page.locator(field(name)).fill(value);
+  const role = () => page.$eval(field('role'),el=>el.value);
+  const save = async () => {
+    await click('.st-form [type=submit]');
+    await page.waitForSelector('.st-form',{hidden:true});
+  };
+  await click('[data-action=jobs]');
+  await click(action('kind','person'));
+  for (const [name,character] of [['樱','水手'],['月','剑士']]) {
+    await click(action('create','person'));
+    await fill('name',name);
+    await fill('role',character);
+    await save();
+  }
+  await click(action('kind','job'));
+  await click(action('create','job'));
+  const people = await page.$$eval('.st-fields [name=person] option',els=>Object.fromEntries(els.map(e=>[e.textContent,e.value])));
+  await page.select(field('person'),people['樱']);
+  assert.equal(await role(),'水手');
+  await page.select(field('person'),people['月']);
+  assert.equal(await role(),'剑士');
+  await fill('role','魔女');
+  await page.select(field('person'),people['樱']);
+  assert.equal(await role(),'魔女');
+  await fill('role','');
+  await save();
+  await click('.st-job .st-main');
+  assert.equal(await role(),'');
+});
+
+test('Editing a shoot after removing its Coser keeps the nickname without recreating a contact', async t => {
+  const browser = await puppeteer.launch({executablePath,args:['--no-sandbox']});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.setViewport(mobile);
+  await page.goto(app.href);
+  const click = selector => page.locator(selector).click();
+  const save = async () => {
+    await click('.st-form [type=submit]');
+    await page.waitForSelector('.st-form',{hidden:true});
+  };
+  await click('[data-action=jobs]');
+  await click(action('create','job'));
+  await page.locator('.st-form [name=name]').fill('清夏');
+  await save();
+  await click(action('kind','person'));
+  await click('.st-index .st-main');
+  await click(action('delete'));
+  await click(action('confirm'));
+  await page.waitForSelector('.st-form',{hidden:true});
+  await click(action('kind','job'));
+  await click('.st-job .st-main');
+  await page.locator('.st-form [name=files]').fill('DSC0023');
+  await save();
+  assert.match(await page.$eval('.st-job',el=>el.textContent),/清夏.*DSC0023/s);
+  await click(action('kind','person'));
+  assert.equal(await page.$('.st-index .st-main'),null);
+});

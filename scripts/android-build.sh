@@ -31,9 +31,9 @@ if [[ -f tests/CardPngTest.java ]]; then
 fi
 cp -R android/res/. "$work/res"
 src=android/src/com/guangyu/gallery
-javac --release 8 -encoding UTF-8 -d "$work/test" "$src"/{LanAddress,CameraFtp,PeerLink,TransferInbox,PtpLink,NikonCamera,NikonPhoto,JpegDraft}.java \
-  tests/{LanAddress,CameraFtp,PeerLink,TransferInbox,TransferFlow,PtpLink,NikonCamera,NikonPhoto,JpegDraft}Test.java
-for suite in LanAddress CameraFtp PeerLink TransferInbox TransferFlow PtpLink NikonCamera NikonPhoto JpegDraft; do
+javac --release 8 -encoding UTF-8 -d "$work/test" "$src"/{LanAddress,CameraFtp,PeerLink,LightLink,TransferInbox,PtpLink,NikonCamera,NikonPhoto,JpegDraft}.java \
+  tests/{LanAddress,CameraFtp,PeerLink,LightLink,TransferInbox,TransferFlow,PtpLink,NikonCamera,NikonPhoto,JpegDraft}Test.java
+for suite in LanAddress CameraFtp PeerLink LightLink TransferInbox TransferFlow PtpLink NikonCamera NikonPhoto JpegDraft; do
   java -ea -Djava.awt.headless=true -cp "$work/test" "com.guangyu.gallery.${suite}Test"
 done
 cp "$web/assets/icon.png" "$work/res/drawable-nodpi/icon.png"

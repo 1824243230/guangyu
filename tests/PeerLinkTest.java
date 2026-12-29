@@ -141,12 +141,10 @@ public class PeerLinkTest {
         }
     }
 
-    public static void main(String[] args) throws Exception {
-        if (!PeerLinkTest.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
-        Path dir = Files.createTempDirectory("guangyu-peer-");
-        Path testKey = dir.resolve("receiver.p12"), photo = dir.resolve("photo.jpg");
+    static KeyStore temporaryIdentity(String password) throws Exception {
+        Path dir = Files.createTempDirectory("guangyu-test-key-");
+        Path testKey = dir.resolve("receiver.p12");
         try {
-            String password = UUID.randomUUID().toString();
             File keytool = new File(System.getProperty("java.home"), "bin/keytool");
             Process process = new ProcessBuilder(keytool.getPath(), "-genkeypair", "-keystore",
                     testKey.toString(), "-storetype", "PKCS12", "-storepass", password,
@@ -157,11 +155,23 @@ public class PeerLinkTest {
             try (InputStream in = new FileInputStream(testKey.toFile())) {
                 keys.load(in, password.toCharArray());
             }
+            return keys;
+        } finally {
+            Files.deleteIfExists(testKey);
+            Files.delete(dir);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (!PeerLinkTest.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
+        String password = UUID.randomUUID().toString();
+        KeyStore keys = temporaryIdentity(password);
+        Path dir = Files.createTempDirectory("guangyu-peer-"), photo = dir.resolve("photo.jpg");
+        try {
             exercise(keys, password.toCharArray(), photo.toFile());
             System.out.println("Peer TLS loopback, pinning, pairing, rate limit, digest preflight, retry and cancellation passed");
         } finally {
             Files.deleteIfExists(photo);
-            Files.deleteIfExists(testKey);
             Files.delete(dir);
         }
     }

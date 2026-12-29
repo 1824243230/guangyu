@@ -546,7 +546,7 @@
         else message.textContent = error.message;
       }
     };
-    shell.oncancel = e => { e.preventDefault(); back(); };
+    shell.oncancel = e => { if (e.target === shell) { e.preventDefault(); back(); } };
     session = { back, savedResult };
     document.documentElement.classList.add('modal');
     document.body.append(shell);

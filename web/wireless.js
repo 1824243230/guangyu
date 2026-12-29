@@ -93,7 +93,7 @@
     }
     function back() {
       if (window.viewer?.isOpen()) return viewer.back();
-      if (reading) { message('正在保存照片，完成后即可关闭'); return true; }
+      if (reading) { message('正在处理照片，完成后即可关闭'); return true; }
       if (remote?.back()) return true;
       remote?.dispose();
       stop();
@@ -113,9 +113,17 @@
       message('已暂停传图，请保持光屿在前台。已收到的原图保留在本机。');
     }
     function tabs() {
+      const busy = running || starting || reading || sending;
       for (const button of dialog.querySelectorAll('[data-mode]')) {
         button.setAttribute('aria-pressed',String(button.dataset.mode === mode));
-        button.disabled = running || starting || reading || sending;
+        button.disabled = busy;
+      }
+      if (mode === 'camera' || mode === 'peer') {
+        for (const field of dialog.querySelectorAll('#lan-ip,#lan-dest,#lan-private,#camera-model,[data-lan=refresh]')) {
+          field.disabled = busy;
+        }
+        const start = $('[data-lan=start]');
+        if (start) start.disabled = busy || !addr.length || sessionMode() && !$('#lan-private')?.checked;
       }
     }
     const options = (list, choice) => list.map(a =>
@@ -135,7 +143,6 @@
         <p>本版只收 JPEG。RAW 保留在相机卡中。拍摄结束后，请关闭相机 FTP 功能。</p></details>`;
     }
     function showReceiver() {
-      tabs();
       const camera = sessionMode();
       const live = running && session;
       const setup = `${camera ? cameraRemote.models(model,!!live) : '<h3>在这台设备上接收</h3>'}
@@ -172,6 +179,7 @@
       }
       $('.lan-screen').innerHTML = `<div class="lan-columns"><section>${setup}</section>
         <section class="lan-card">${action}</section></div><div id="lan-inbox"></div>`;
+      tabs();
       inboxSummary();
     }
     function inboxSummary() {
@@ -205,7 +213,6 @@
       starting = true;
       const turn = ++serial;
       tabs();
-      $('[data-lan=start]').disabled = true;
       message('正在开启本机接收…');
       try {
         const data = await call('start',{ip,mode,privateNetwork,known:sessionMode()?[]:[...known]});
@@ -220,7 +227,6 @@
       } finally {
         starting = false;
         tabs();
-        if (!running && $('[data-lan=start]')) $('[data-lan=start]').disabled = false;
       }
     }
     async function duplicate(item) {
@@ -277,12 +283,13 @@
       if (reading || !items.length || problem) return;
       reading = true;
       tabs();
-      $('#lan-dest').disabled = true;
       inboxSummary();
       try {
         while (items.length && turn === serial) {
-          await importPhoto(items[0]);
-          items.shift();
+          const current = items[0];
+          await importPhoto(current);
+          // Stopping may refresh the native queue before this write returns.
+          if (items[0]?.id === current.id) items.shift();
           inboxSummary();
         }
       } catch (error) {
@@ -295,7 +302,6 @@
       finally {
         reading = false;
         tabs();
-        if ($('#lan-dest')) $('#lan-dest').disabled = running;
         inboxSummary();
         if (!running) showReceiver();
       }
@@ -363,9 +369,12 @@
       if (bridge) $('[data-lan=send]').disabled = !selected.size || sending;
     }
     async function scan(file) {
-      if (!file || sending) return;
+      if (!file || sending || scanning) return;
       scanning = true;
       const turn = ++serial;
+      // A failed scan must not silently retain a previous recipient.
+      $('#lan-host').value = $('#lan-fp').value = $('#lan-pin').value = '';
+      $('#lan-device').textContent = '';
       message('正在本机识别…');
       try {
         const code = await photoQR.scan(file);
@@ -466,7 +475,8 @@
       if (mode === 'remote') {
         remote = cameraRemote.open({dialog,bridge,call,model,message,saveRemote});
       } else if (mode === 'send') {
-        if (!source) source = albums[0];
+        // A committed import replaces the album object, including its photo list.
+        source = albums.find(a=>a.id===source?.id) || albums[0];
         showSender();
       } else {
         showReceiver();
@@ -518,10 +528,19 @@
             button.textContent = '确认永久移除首张？';
             return;
           }
-          await call('remove',{id:items[0].id});
-          items.shift();
-          problem = null;
+          ++serial;
+          reading = true;
+          tabs();
           inboxSummary();
+          try {
+            await call('remove',{id:items[0].id});
+            items.shift();
+            problem = null;
+          } finally {
+            reading = false;
+            tabs();
+            inboxSummary();
+          }
           break;
       }
     }
@@ -539,7 +558,7 @@
         if (remote) remote.model(model);
         else showReceiver();
       }
-      if (field.id === 'lan-private') $('[data-lan=start]').disabled = !field.checked || !addr.length;
+      if (field.id === 'lan-private') tabs();
       if (field.id === 'lan-dest') destination = albums.find(a=>a.id===field.value);
       if (field.id === 'lan-source') {
         source = albums.find(a=>a.id===field.value);
@@ -551,7 +570,7 @@
         field.value = '';
       }
     };
-    dialog.oncancel = e=>{e.preventDefault();back();};
+    dialog.oncancel = e => { if (e.target === dialog) { e.preventDefault(); back(); } };
     document.body.append(dialog);
     document.documentElement.classList.add('modal');
     active = {back};

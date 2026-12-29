@@ -201,7 +201,7 @@
       return true;
     }
     active = { back };
-    shell.oncancel = event => { event.preventDefault(); back(); };
+    shell.oncancel = event => { if (event.target === shell) { event.preventDefault(); back(); } };
     shell.onkeydown = event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); back(); }
     };
@@ -336,13 +336,16 @@
     function jobFields(item) {
       const people = rows('person'), events = rows('event');
       const event = item.event || (!item.id && jobs.event) || '';
-      const person = item.person || (!item.id && jobs.person) || '';
+      const detached = item.id && !item.person && item.nickname;
+      const person = detached ? 'nickname' : item.person || (!item.id && jobs.person) || '';
+      const choices = [['','新增 Coser'], ...people.map(p=>[p.id,p.name])];
+      if (detached) choices.unshift(['nickname','只保留昵称，不加入通讯录']);
       const date = iso(item.date) || iso(rec(event).date) || today();
       return `<div class="st-duo">
         ${select('关联漫展','event',[['','自由约拍'], ...events.map(e=>[e.id,e.name])],event)}
-        ${select('Coser','person',[['','新增 Coser'], ...people.map(p=>[p.id,p.name])],person)}
+        ${select('Coser','person',choices,person)}
       </div><div class="st-duo" data-new-person>
-        ${prompt('昵称','name',item.nickname,'maxlength="50" placeholder="Coser 昵称"')}
+        ${prompt('昵称','name',detached || '','maxlength="50" placeholder="Coser 昵称"')}
         ${prompt('联系方式','contact','','maxlength="120" placeholder="微信、QQ 等"')}
       </div><div class="st-person-summary"></div>
       ${prompt('角色 / 作品','role',item.role,'maxlength="100" placeholder="角色名或作品名"')}
@@ -357,6 +360,8 @@
         ${prompt('约定返片日','due',iso(item.due),'type="date"')}
       </div>
       ${select('关联相册','album',[['','暂不关联'],...albums.map(a=>[a.id,a.title])],item.album)}
+      ${select('补光方案','light',[['','不关联灯光'],...window.lightRoom.options(item.light)],item.light)}
+      ${button('light','预览或使用灯光','sun')}
       ${select('作品授权','grant',grants,item.grant)}
       ${note('授权备注','rights',item.rights,'可发布的平台、署名要求等')}
       <small>授权仅作记录，不会自动改变相册的公开范围。</small>
@@ -411,14 +416,17 @@
         fields.date.onchange = () => {
           if (!stageChosen) fields.stage.value = fields.date.value > today() ? '待拍摄' : '待选片';
         };
+        let suggestRole = !item.id;
+        fields.role.oninput = () => { suggestRole = false; };
         const who = () => {
           const person = rec(fields.person.value);
           form.querySelector('[data-new-person]').hidden = !!person.id;
           fields.name.required = !person.id;
+          fields.contact.closest('label').hidden = fields.person.value === 'nickname';
           const contact = form.querySelector('.st-person-summary');
           contact.hidden = !person.contact;
           contact.textContent = person.contact || '';
-          if (!fields.role.value && person.role) fields.role.value = person.role;
+          if (suggestRole) fields.role.value = person.role || '';
         };
         fields.person.onchange = who;
         fields.event.onchange = () => {
@@ -436,10 +444,13 @@
           const v = Object.fromEntries([...new FormData(form)].map(([k,s])=>[k,String(s).trim()]));
           const row = {...v,type,id:item.id || uid(type),updated:Date.now()};
           const changes = [row], removed = [];
-          if (type === 'idea' ? !v.title : !v.name && !v.person) throw new Error('请填写名称');
+          if (type === 'idea' ? !v.title : !v.name && (!v.person || v.person === 'nickname')) throw new Error('请填写名称');
           if (type === 'job') {
             if (row.due && row.due < row.date) throw new Error('返片日期不能早于拍摄日期');
-            if (!row.person) {
+            if (row.person === 'nickname') {
+              row.person = '';
+              row.nickname = v.name;
+            } else if (!row.person) {
               row.person = uid('person');
               changes.push({type:'person',id:row.person,name:v.name,contact:v.contact,updated:row.updated});
             }
@@ -473,7 +484,8 @@
       const linked = all('job').filter(job=>job[item.type]===item.id);
       const subtitle = linked.length ? `将保留关联的 ${linked.length} 组拍摄记录。${item.type==='person'?'原昵称将随记录保留。':''}` : '';
       confirm('确认删除', `删除「${item.name || item.title || item.role || personName(item)}」？${subtitle}工作台中的这项删除无法撤销。`, '删除', async () => {
-        const changes = linked.map(j=>({...j,[item.type]:'',nickname:personName(j)}));
+        const changes = linked.map(j=>item.type==='person' ?
+          {...j,person:'',nickname:personName(j)} : {...j,event:''});
         if (item.type==='idea') {
           const next = flags();
           next.favorites = next.favorites.filter(id=>id!==item.id);
@@ -826,6 +838,14 @@
         case 'link': setJobs('job',{[item.type]:key}); break;
         case 'shoot': edit('job',{[item.type]:key}); break;
         case 'create': edit(key); break;
+        case 'light': {
+          const field=top().querySelector('[name=light]');
+          window.lightRoom.open(field.value,()=>{
+            const current=field.value;
+            field.innerHTML=options([['','不关联灯光'],...window.lightRoom.options(current)],current);
+          });
+          break;
+        }
         case 'edit': edit(item.type,item); break;
         case 'delete': erase(item); break;
         case 'inspect': modal('现场识别照', `<img class="st-inspect" src="${source(key)}" alt="现场识别照">`); break;

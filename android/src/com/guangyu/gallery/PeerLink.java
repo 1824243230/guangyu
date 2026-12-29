@@ -94,7 +94,7 @@ final class PeerLink implements AutoCloseable {
         return address != null && (address.isSiteLocalAddress() || address.isLoopbackAddress());
     }
 
-    private static String[] protocols(String[] supported) {
+    static String[] protocols(String[] supported) {
         return Arrays.asList(supported).contains("TLSv1.3")
                 ? new String[]{"TLSv1.3", "TLSv1.2"} : new String[]{"TLSv1.2"};
     }
@@ -274,7 +274,7 @@ final class PeerLink implements AutoCloseable {
                 || name.matches("(?s).*[\\p{Cc}\\p{Cf}].*")) throw new IOException("照片文件名无效");
     }
 
-    private static byte[] pinBytes(String pin) throws IOException {
+    static byte[] pinBytes(String pin) throws IOException {
         if (pin == null || !pin.matches("[0-9]{6}")) throw new IOException("请输入 6 位数字配对码");
         return pin.getBytes(StandardCharsets.US_ASCII);
     }
@@ -290,7 +290,7 @@ final class PeerLink implements AutoCloseable {
         return text.toString();
     }
 
-    private static final class PinnedServer implements X509TrustManager {
+    static final class PinnedServer implements X509TrustManager {
         private final String expected;
         private boolean rejected;
 
@@ -300,6 +300,8 @@ final class PeerLink implements AutoCloseable {
                 throw new IOException("请输入接收端的 16 位或完整 64 位设备指纹");
             }
         }
+
+        boolean rejected() { return rejected; }
 
         @Override public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
             try {

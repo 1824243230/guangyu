@@ -205,6 +205,10 @@
       switch (key) {
         case 'gy:cameraModel': check(['nikon','sony'].includes(value)); break;
         case 'gy:recipes': check(window.develop.validRecipes(value)); break;
+        case 'gy:lights':
+          check(window.lightRoom.valid(value));
+          for (const row of value) if (row.source) pictures.push(row.source);
+          break;
         case 'gy:profile':
           check(object(value) && string(value.name) && string(value.intro) && typeof value.samples === 'boolean');
           break;
@@ -281,7 +285,7 @@
       check(Number.isSafeInteger(t.deletedAt) && typeof t.whole === 'boolean' && idList(t.liked));
       album(t.album);
       check(Array.isArray(t.positions) && t.positions.length === t.album.photos.length &&
-        t.positions.every(i => Number.isSafeInteger(i) && i >= 0));
+        t.positions.every((pos,i) => Number.isSafeInteger(pos) && pos >= 0 && (!i || pos > t.positions[i - 1])));
     }
     check(data.originals.length === photoIds.size);
     for (const p of data.originals) {
@@ -618,7 +622,7 @@
       event.target.value = '';
       if (file) task('正在读取备份…', async () => preview(await readBackup(file, progress('正在校验备份')),file));
     };
-    dialog.oncancel = e => { e.preventDefault(); back(); };
+    dialog.oncancel = e => { if (e.target === dialog) { e.preventDefault(); back(); } };
     document.documentElement.classList.add('modal');
     session = {back};
     document.body.append(dialog);

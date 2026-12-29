@@ -4,7 +4,7 @@
   const $ = selector => document.querySelector(selector);
   const main = $('#main');
   const sheet = $('#sheet');
-  const version = '1.6.1';
+  const version = '1.7.1';
   const nav = [
     ['home', '首页', 'home'], ['albums', '作品集', 'album'], ['categories', '分类', 'grid'],
     ['likes', '收藏', 'heart'], ['studio', '工作台', 'studio']
@@ -153,6 +153,7 @@
   function back() {
     if (pending) return true;
     if (locked) return false;
+    if (window.lightRoom?.back()) return true;
     if (window.develop?.back()) return true;
     if (window.wireless?.back() || window.backup?.back() || window.studio?.back() || window.showcase?.back()) return true;
     if (photoCard.back()) return true;
@@ -521,7 +522,8 @@
     const info = photoCard.info?.();
     const quick = [
       ['exhibit','screen','展示模式'],['curate','shine','代表作品'],
-      ['ideas','camera','动作灵感'],['jobs','studio','拍摄记录'],['wireless','wifi','无线传图'],['remote','focus','遥控拍摄']
+      ['ideas','camera','动作灵感'],['jobs','studio','拍摄记录'],['wireless','wifi','无线传图'],['remote','focus','遥控拍摄'],
+      ['light','sun','幻彩光室'],['compare','split','原片对比']
     ].map(([key,svg,label])=>`<button data-action="${key}"><i>${icon(svg,22)}</i>${label}</button>`).join('');
     return hero() + `<div class="wrap home">
       <div class="quick-tools">${quick}</div>
@@ -558,12 +560,18 @@
     const sort = `<label class="sort">${icon('sort',18)}<select aria-label="排序" id="sort">
        <option value="">${albumOrder.length?'自定义顺序':'最近添加'}</option><option value="new" ${page.sort === 'new' ? 'selected' : ''}>拍摄时间从新到旧</option>
        <option value="old" ${page.sort === 'old' ? 'selected' : ''}>拍摄时间从旧到新</option></select></label>`;
+    const actions = [];
+    if (!scoped && byPhoto && items.length) {
+      for (const [value,name] of Object.entries(layouts)) {
+        actions.push(`<button data-layout="${value}" aria-pressed="${layout===value}">${name}</button>`);
+      }
+    } else if (!scoped && !byPhoto) {
+      if (items.length) actions.push(`<button data-action="arrange">${icon('sort',17)}相册排序</button>
+        <button data-action="curate">${icon('shine',17)}代表作品</button>`);
+      actions.push(`<button data-action="trash">${icon('history',17)}回收站</button>`);
+    }
     return titleBar(title, byPhoto ? photos(subset).length : subset.length, switcher + sort, !!scoped) +
-      (!scoped && items.length ? `<div class="arrange-bar">${byPhoto ? Object.entries(layouts).map(([value,name])=>
-        `<button data-layout="${value}" aria-pressed="${layout===value}">${name}</button>`).join('') :
-        `<button data-action="arrange">${icon('sort',17)}相册排序</button>
-        <button data-action="curate">${icon('shine',17)}代表作品</button>
-        <button data-action="trash">${icon('history',17)}回收站</button>`}</div>` : '') +
+      (actions.length ? `<div class="arrange-bar">${actions.join('')}</div>` : '') +
       (!scoped && items.length ? pills(fromCategories(items), page.filter || '', 'filter') : '') +
       (subset.length ? (byPhoto ? photoGrid(photos(subset)) : albumGrid(subset)) : empty('还没有相册', true));
   }
@@ -704,6 +712,7 @@
       </section>
       <section class="settings">
         <button data-action="wireless"><span>相机与无线传图<small>尼康 Z50II · 索尼 A7M5 · 手机和平板同步</small></span>${icon('wifi',22)}</button>
+        <button data-action="light"><span>幻彩光室<small>屏幕补光 · 眼神光 · 双设备遥控</small></span>${icon('sun',22)}</button>
         <button data-action="backup"><span>备份与迁移<small>离线导出、恢复、空间占用与重复照片</small></span>${icon('download',22)}</button>
         <button data-action="trash"><span>回收站<small>找回删除的本地照片和相册</small></span>${icon('history',22)}</button>
         <button data-action="guard"><span>应用锁<small>${guard?'已开启，验证后可关闭':'设置本机启动 PIN，保护作品和拍摄记录'}</small></span>${icon('lock',21)}</button>
@@ -752,7 +761,8 @@
     releasePreviews();
     document.documentElement.classList.remove('modal');
   }
-  sheet.oncancel = e => { e.preventDefault(); closeSheet(); };
+  // A file chooser's cancel event bubbles up to the dialog, too.
+  sheet.oncancel = e => { if (e.target === sheet) { e.preventDefault(); closeSheet(); } };
   sheet.addEventListener('click', e => { if (e.target === sheet) closeSheet(); });
 
   function form(title, body, submitLabel, save, danger = false) {
@@ -981,7 +991,8 @@
     const album = page.name === 'detail' && albums().find(a => a.id === page.id);
     try {
       if (d.page==='studio') return window.studio.open('jobs');
-      if (['ideas','jobs','due'].includes(d.action)) return window.studio.open(d.action);
+      if (['ideas','jobs','due','compare'].includes(d.action)) return window.studio.open(d.action);
+      if (d.action==='light') return window.lightRoom.open();
       if (d.facet) { page.facet=d.facet; return render(); }
       if (d.scope) return navigate('albums',{facet:page.facet,scope:d.scope});
       if (d.layout) { layout=d.layout;write('layout',layout);return render(); }
@@ -1120,7 +1131,19 @@
       main.innerHTML='<div class="startup">无法完成恢复，请检查存储空间并重新打开应用。</div>';
       return;
     }
-    try { userAlbums.push(...await library.load()); }
+    try {
+      userAlbums.push(...await library.load());
+      // Permission changes and picks use different stores. After an interrupted
+      // write or restore, a later grant must not silently revive old selections.
+      if (picks.length) {
+        const allowed = new Set(eligible().map(p=>p.id));
+        const selected = picks.filter(p=>allowed.delete(p.id));
+        if (selected.length !== picks.length) {
+          picks = selected;
+          write('picks', picks);
+        }
+      }
+    }
     catch (error) { toast(error.message); }
     render();
     refreshDue();

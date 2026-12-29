@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private BackupExport backupExport;
     private BackupExport jpegExport;
     private Wireless wireless;
+    private LightRoom lightRoom;
     private ValueCallback<Uri[]> imagePicker;
     private Uri cameraUri;
     private boolean savingPhoto;
@@ -99,6 +100,8 @@ public final class MainActivity extends Activity {
         wireless = new Wireless(this, gallery, inbox);
         gallery.setWebViewClient(new LocalAssets(getAssets(), inbox, wireless));
         gallery.addJavascriptInterface(wireless, "GuangyuWireless");
+        lightRoom = new LightRoom(this, gallery);
+        gallery.addJavascriptInterface(lightRoom, "GuangyuLight");
         cardExport = new CardExport(this, gallery, state);
         gallery.addJavascriptInterface(cardExport, "GuangyuCard");
         gallery.addJavascriptInterface(new DisplayMode(this), "GuangyuDisplay");
@@ -292,16 +295,20 @@ public final class MainActivity extends Activity {
     protected void onStart() {
         super.onStart();
         wireless.foreground(true);
+        lightRoom.foreground(true);
     }
 
     @Override
     protected void onStop() {
+        lightRoom.foreground(false);
         wireless.foreground(false);
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        lightRoom.destroy();
+        gallery.removeJavascriptInterface("GuangyuLight");
         wireless.destroy();
         clearScan();
         finishPicker(null);

@@ -805,3 +805,28 @@ test('A denied clipboard falls back to selecting the developer ID without claimi
   await back();
   await back();
 });
+
+for (const [name, path, input, draft] of [
+  ['album import', ['.import'], '#files', '#albumTitle'],
+  ['shoot record', ['.quick-tools [data-action=jobs]', '[data-st=create]'], '.st-form [data-file]', '.st-fields [name=role]'],
+  ['comparison', ['.quick-tools [data-action=compare]'], '[data-side="0"]'],
+  ['business card', ['.open-card'], '#card-avatar', '#card-form [name=name]'],
+  ['backup', ['.avatar','[data-action=backup]'], '#backup-file']
+]) {
+  test('Cancelling a file chooser preserves the dialog and draft in ' + name, async t => {
+    const {page,click,fill,upload,back} = await openApp(t,true);
+    for (const selector of path) await click(selector);
+    await page.waitForSelector(input);
+    if (input === '#files') await upload('s1-1.webp');
+    if (draft) await fill(draft,'夜祭试拍');
+    const trigger = input === '#backup-file' ? '[data-backup=import]:enabled' :
+      input === '#card-avatar' ? '[data-card=avatar]' : input === '#files' ? '#upload-preview' : '.st-upload';
+    const [picker] = await Promise.all([page.waitForFileChooser(),click(trigger)]);
+    await picker.cancel();
+    assert.ok(await page.$('dialog[open] ' + input),name);
+    if (draft) assert.equal(await page.$eval(draft,el=>el.value),'夜祭试拍');
+    if (input === '#files') assert.ok(await page.$('#upload-preview img'));
+    await back();
+    assert.equal(await page.$('dialog[open] ' + input),null);
+  });
+}

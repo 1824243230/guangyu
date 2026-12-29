@@ -34,15 +34,25 @@ current_override() {
 }
 size=$(current_override size)
 density=$(current_override density)
+hint=$(avd shell settings get secure immersive_mode_confirmations | tr -d '\r')
 restore_avd() {
   avd shell wm size "${size:-reset}" >/dev/null || true
   avd shell wm density "${density:-reset}" >/dev/null || true
+  case "$hint" in
+    null) avd shell settings delete secure immersive_mode_confirmations >/dev/null || true ;;
+    '') avd shell "settings put secure immersive_mode_confirmations ''" >/dev/null || true ;;
+  esac
   avd uninstall com.guangyu.smoke >/dev/null || true
   cleanup
 }
 avd install -r dist/Guangyu.apk
 avd install -t -r "$scratch/smoke.apk"
 trap restore_avd EXIT
+# A fresh AVD may route the first Back key to Android's full-screen tutorial.
+# Exercise Back in the app and restore the tutorial state on exit.
+if [[ -z "$hint" || "$hint" == null ]]; then
+  avd shell settings put secure immersive_mode_confirmations confirmed
+fi
 avd shell input keyevent KEYCODE_WAKEUP
 avd shell wm dismiss-keyguard
 avd shell dumpsys webviewupdate | grep 'Current WebView package' || true
