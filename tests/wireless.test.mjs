@@ -66,7 +66,7 @@ function installBridge({ip, fingerprint, item}) {
             log.shots.push(args);
             value = {accepted: true};
             if (args.download) {
-              log.items.push(item);
+              if (!log.items.some(entry => entry.id === item.id)) log.items.push(item);
               value.id = item.id;
             }
             break;
@@ -84,7 +84,10 @@ function installBridge({ip, fingerprint, item}) {
             break;
           case 'remove': {
             const records = (await library.load()).flatMap(a => a.photos);
-            log.removed.push({...args, committed: records.some(photo => photo.receivedHash === args.id)});
+            // Metadata may survive a missing original. Verify the file at acknowledgement time.
+            const record = records.find(photo => photo.receivedHash === args.id);
+            const original = record && await library.full(record.id).catch(() => null);
+            log.removed.push({...args, committed: !!original?.size});
             log.items = log.items.filter(item => item.id !== args.id);
             value = true;
             break;
@@ -234,6 +237,163 @@ test('Older imports without stored hashes are matched by content, and exhibition
     .map(a => [a.publish, a.title, a.photos.length])), [['public', '已获授权', 1]]);
 });
 
+// Damage only the original in this test's isolated IndexedDB. Keep the thumbnail,
+// album metadata and (for received photos) the original content hash.
+async function damageOriginal(page, id, replacement = null) {
+  await page.evaluate((id, replacement) => new Promise((resolve, reject) => {
+    const request = indexedDB.open('guangyu-library');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('originals', 'readwrite');
+      const files = tx.objectStore('originals');
+      if (replacement === null) files.delete(id);
+      else files.put(new Blob([Uint8Array.from(atob(replacement), c => c.charCodeAt(0))], {type:'image/jpeg'}), id);
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), id, replacement);
+}
+
+test('A missing manual original does not block an unrelated camera JPEG', async t => {
+  const {page, click, restart, endpoint} = await openApp(t);
+  const oldId = await page.evaluate(async data => {
+    const file = new File([Uint8Array.from(atob(data), ch => ch.charCodeAt(0))], 'old.jpg', {type: 'image/jpeg'});
+    const album = await library.save({title: '旧照片', category: '人像', date: '2026-05-01', tags: [], publish: 'private'}, [file]);
+    return album.photos[0].id;
+  }, preview.toString('base64'));
+  await damageOriginal(page, oldId);
+  await restart();
+  await page.evaluate(photo => receiver.items.push(photo), item);
+  await click('#lan-private');
+  await click('[data-lan=start]');
+  await page.waitForFunction(() => receiver.removed.length || document.querySelector('#lan-inbox .lan-error'));
+  assert.deepEqual(await page.evaluate(() => receiver.removed), [{id: item.id, imported: true, committed: true}]);
+  assert.equal(endpoint.reads, 1);
+  const photos = await page.evaluate(async () => (await library.load()).flatMap(a => a.photos));
+  assert.equal(photos.length, 2);
+  assert.ok(photos.some(p => p.id === oldId && !p.receivedHash));
+});
+
+async function loseReceivedOriginal({page, click, restart}, replacement) {
+  await page.evaluate(photo => receiver.items.push(photo), item);
+  await click('#lan-private');
+  await click('[data-lan=start]');
+  await page.waitForFunction(() => receiver.removed.length === 1);
+  await click('[data-lan=stop]');
+  const [albumId, photoId] = await page.evaluate(async () => {
+    const [album] = await library.load();
+    return [album.id, album.photos[0].id];
+  });
+  await damageOriginal(page, photoId, replacement);
+  await restart();
+  return [albumId, photoId];
+}
+
+for (const kind of ['same-length corruption', 'empty file']) {
+  test('Wireless resend preserves a conflicting local record and imports a verified private copy: ' + kind, async t => {
+    const app = await openApp(t);
+    const {page, click, restart, endpoint} = app;
+    const damaged = kind === 'empty file' ? Buffer.alloc(0) : Buffer.from(jpeg);
+    if (damaged.length) damaged[40] ^= 1;
+    const [albumId, oldId] = await loseReceivedOriginal(app, damaged.toString('base64'));
+    const preflight = async () => {
+      await click('[data-mode=peer]');
+      await click('[data-lan=start]');
+      await page.waitForSelector('.lan-qr');
+      return page.evaluate(() => receiver.starts[0].known);
+    };
+    assert.deepEqual(await preflight(), []);
+    await restart();
+    const send = async () => {
+      await page.evaluate(photo => receiver.items.push(photo), item);
+      await click('#lan-private');
+      await click('[data-lan=start]');
+      await page.waitForFunction(() => receiver.removed.length || document.querySelector('#lan-inbox .lan-error'));
+      assert.equal(await page.evaluate(() => receiver.removed.length), 1);
+    };
+    await send();
+    assert.match(await page.$eval('#lan-inbox', el => el.textContent), /另存/);
+    await restart();
+    assert.deepEqual(await preflight(), [item.id]);
+    await restart();
+    await send();
+    assert.equal(endpoint.reads, 2);
+    const records = await page.evaluate(async () => {
+      const files = [];
+      for (const a of await library.load()) for (const p of a.photos) {
+        const bytes = await (await library.full(p.id)).arrayBuffer();
+        files.push([a.id, a.publish, p.id, Array.from(new Uint8Array(bytes))]);
+      }
+      return files;
+    });
+    assert.equal(records.length, 2);
+    assert.deepEqual(records[0], [albumId, 'private', oldId, Array.from(damaged)]);
+    assert.equal(records[1][1], 'private');
+    assert.notEqual(records[1][2], oldId);
+    assert.ok(Buffer.from(records[1][3]).equals(jpeg));
+  });
+}
+
+test('Peer preflight omits a missing received original, then advertises it after repair', async t => {
+  const app = await openApp(t);
+  const {page, click, restart} = app;
+  await loseReceivedOriginal(app);
+  async function startPeer() {
+    await click('[data-mode=peer]');
+    await click('[data-lan=start]');
+    await page.waitForSelector('.lan-qr');
+    return page.evaluate(() => receiver.starts[0].known);
+  }
+  assert.deepEqual(await startPeer(), []);
+  await page.evaluate(photo => receiver.items.push({...photo, source: 'peer'}), item);
+  await page.waitForFunction(() => receiver.removed.length === 1);
+  assert.deepEqual(await page.evaluate(() => receiver.removed), [{id: item.id, imported: true, committed: true}]);
+  await restart();
+  assert.deepEqual(await startPeer(), [item.id]);
+});
+
+test('Camera resend repairs the original in place, retaining the inbox on integrity or storage failure', async t => {
+  const app = await openApp(t);
+  const {page, click, restart, endpoint} = app;
+  const ids = await loseReceivedOriginal(app);
+  endpoint.body = Buffer.from(jpeg);
+  endpoint.body[40] ^= 1;
+  await page.evaluate(photo => receiver.items.push({...photo, name: 'RENAMED.JPG'}), item);
+  await click('#lan-private');
+  await click('[data-lan=start]');
+  await page.waitForFunction(() => receiver.removed.length || document.querySelector('#lan-inbox .lan-error'));
+  assert.deepEqual(await page.evaluate(() => [receiver.items.length, receiver.removed.length]), [1, 0]);
+  endpoint.body = jpeg;
+  // Abort the first real write even though this time the incoming JPEG is valid.
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (tx.mode === 'readwrite' && tx.objectStoreNames.contains('originals')) {
+        IDBDatabase.prototype.transaction = transaction;
+        queueMicrotask(() => { tx.abort(); window.writeAborted = true; });
+      }
+      return tx;
+    };
+  });
+  await click('[data-lan=resume]');
+  await page.waitForFunction(() => window.writeAborted && document.querySelector('#lan-inbox .lan-error'));
+  assert.deepEqual(await page.evaluate(() => [receiver.items.length, receiver.removed.length]), [1, 0]);
+  await click('[data-lan=resume]');
+  await page.waitForFunction(() => receiver.removed.length === 1);
+  assert.deepEqual(await page.evaluate(() => receiver.removed), [{id: item.id, imported: true, committed: true}]);
+  await restart();
+  const actual = await page.evaluate(async () => {
+    const albums = await library.load();
+    const records = albums.flatMap(a => a.photos.map(p => [a.id, p.id]));
+    const file = await library.full(records[0][1]);
+    return {records, bytes: Array.from(new Uint8Array(await file.arrayBuffer()))};
+  });
+  assert.deepEqual(actual.records, [ids]);
+  assert.ok(Buffer.from(actual.bytes).equals(jpeg));
+});
+
 test('Phone and tablet pairing QR carries the LAN address and certificate fingerprint, with separate PIN', async t => {
   const {page, click, fits} = await openApp(t, {width: 320});
   await click('[data-mode=peer]');
@@ -335,6 +495,23 @@ async function pairNikon(page, click) {
   assert.equal(await page.$('[data-remote=shoot]'), null);
   assert.ok(await page.$$eval('.lan-tabs button', buttons => buttons.every(button => button.disabled)));
 }
+
+test('Nikon can claim an identical JPEG already staged by a peer without importing unrelated files', async t => {
+  const {page, click, endpoint} = await openApp(t, {remote: true});
+  await pairNikon(page, click);
+  await click('[data-remote=confirm]');
+  await page.waitForSelector('[data-remote=shoot]:enabled');
+  await page.evaluate(photo => receiver.items.push(
+    {...photo, id:'0'.repeat(64)}, {...photo, source:'peer', name:'PEER.JPG'}
+  ), item);
+  await click('#remote-copy');
+  await click('[data-remote=shoot]');
+  await page.waitForFunction(() => /已保存|待入库/.test(document.querySelector('#remote-status').textContent));
+  assert.deepEqual(await page.evaluate(() => receiver.removed), [{id:item.id, imported:true, committed:true}]);
+  assert.deepEqual(await page.evaluate(() => receiver.items.map(p => p.id)), ['0'.repeat(64)]);
+  assert.equal(endpoint.reads, 1);
+  assert.equal(await page.evaluate(() => receiver.shots.length), 1);
+});
 
 test('Nikon confirmation and a decoded live frame gate the shutter, one exposure imports the original privately', async t => {
   const {page, click, fits, endpoint} = await openApp(t, {remote: true});

@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
 import { globSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { interceptAssets, origin, web } from './local-assets.mjs';
 import { homedir } from 'node:os';
-import { extname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import puppeteer from 'puppeteer-core';
 
 const executablePath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH
   || globSync(join(homedir(), '.cache/puppeteer/chrome/*/chrome-linux64/chrome')).sort().pop();
-const web = fileURLToPath(new URL('../web/', import.meta.url));
-const origin = 'https://appassets.androidplatform.net';
-const types = {
-  '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css',
-  '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2', '.png': 'image/png'
-};
 let browser;
 before(async () => { browser = await puppeteer.launch({ executablePath, args: ['--no-sandbox'] }); });
 after(async () => browser?.close());
@@ -31,20 +24,7 @@ async function openApp(t, mobile = false) {
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewport({ width: mobile ? 390 : 1280, height: 844, hasTouch: true, isMobile: true });
 
-  // Match LocalAssets in the APK. Reject any attempted request outside the bundle.
-  await page.setRequestInterception(true);
-  page.on('request', async req => {
-    const url = new URL(req.url());
-    if (url.protocol === 'blob:' || url.protocol === 'data:') return req.continue();
-    if (url.origin !== origin || req.method() !== 'GET') {
-      errors.push(req.url());
-      return req.abort();
-    }
-    const file = join(web, url.pathname);
-    const body = await readFile(file).catch(() => null);
-    if (!body) errors.push(url.pathname);
-    return req.respond({ status: body ? 200 : 404, contentType: types[extname(file)], body: body || '' });
-  });
+  await interceptAssets(page, errors);
   async function start() {
     await page.goto(origin + '/index.html');
     await page.waitForSelector('.hero h1');

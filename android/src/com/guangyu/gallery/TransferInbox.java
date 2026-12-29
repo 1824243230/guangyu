@@ -8,6 +8,7 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -34,6 +35,8 @@ final class TransferInbox {
     // An Activity may be recreated while a previous worker is still unwinding. Only
     // hold this process-wide lock for directory operations, never for network reads.
     private static final Map<File, Long> WRITING = new HashMap<>();
+    // Serialize final duplicate checks and publication without blocking list/remove on hashing.
+    private static final Object PUBLISH = new Object();
     private final File directory;
 
     TransferInbox(File directory) {
@@ -72,8 +75,9 @@ final class TransferInbox {
         }
         File part;
         long limit;
+        boolean duplicate = !camera && intact(sha256, length, digest);
         synchronized (WRITING) {
-            part = reserve(length, sha256);
+            part = reserve(length, sha256, duplicate);
             limit = part == null ? length : WRITING.get(part);
         }
         try {
@@ -102,10 +106,21 @@ final class TransferInbox {
             String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(
                     displayName(name, ext).getBytes(StandardCharsets.UTF_8));
             File photo = new File(directory, id + (camera ? ".camera." : ".peer.") + encoded + "." + ext);
-            synchronized (WRITING) {
-                if (find(id) != null) return false;
-                if (!part.renameTo(photo)) throw new IOException("无法保存照片，请检查设备空间");
-                return true;
+            synchronized (PUBLISH) {
+                // Another receiver may have finished the same photo during the transfer.
+                boolean saved = intact(id, part.length(), digest);
+                synchronized (WRITING) {
+                    Entry current = find(id);
+                    if (current != null) {
+                        if (saved) return false;
+                        // Keep the original metadata. Never delete the only copy before replacing it.
+                        Files.move(part.toPath(), current.file.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                                StandardCopyOption.REPLACE_EXISTING);
+                    } else if (!part.renameTo(photo)) {
+                        throw new IOException("无法保存照片，请检查设备空间");
+                    }
+                    return true;
+                }
             }
         } finally {
             if (part != null) {
@@ -117,7 +132,23 @@ final class TransferInbox {
         }
     }
 
-    private File reserve(long length, String expected) throws IOException {
+    // The filename records the digest at receipt, not necessarily the bytes still on disk.
+    private boolean intact(String id, long length, MessageDigest digest) throws IOException {
+        InputStream source;
+        synchronized (WRITING) {
+            Entry item = find(id);
+            if (item == null || item.file.length() != length) return false;
+            source = Files.newInputStream(item.file.toPath());
+        }
+        try (InputStream input = source) {
+            byte[] buffer = new byte[64 * 1024];
+            int n;
+            while ((n = input.read(buffer)) != -1) digest.update(buffer, 0, n);
+            return id.equals(hex(digest.digest()));
+        }
+    }
+
+    private File reserve(long length, String expected, boolean duplicate) throws IOException {
         long remaining = MAX_TOTAL;
         int count = 0;
         for (File file : files()) {
@@ -126,7 +157,11 @@ final class TransferInbox {
                 remaining -= reserved;
             } else if (SAVED.matcher(file.getName()).matches()
                     && Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-                if (expected != null && file.getName().startsWith(expected + ".")) return null;
+                if (expected != null && file.getName().startsWith(expected + ".")) {
+                    if (duplicate) return null;
+                    // The replacement reuses this slot. Usable space still accounts for both files.
+                    continue;
+                }
                 remaining -= file.length();
             } else continue;
             count++;

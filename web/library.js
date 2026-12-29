@@ -113,10 +113,27 @@
     return (await run('albums')).reverse().map(display);
   }
 
-  async function full(photoId) {
+  async function full(photoId, {allowMissing = false} = {}) {
     const blob = await run('originals', photoId);
-    if (!blob) throw new Error('原图不存在');
+    // Only an absent key is optional. Storage failures must keep the inbox copy pending.
+    if (!blob && !allowMissing) throw new Error('原图不存在');
     return blob;
+  }
+
+  // The caller has checked the incoming bytes against the transfer digest.
+  // Recheck ownership and privacy inside the write transaction. add() also
+  // prevents a concurrent writer from being overwritten after our first read.
+  async function repairOriginal(albumId, photoId, hash, file) {
+    const album = await run('albums',albumId,(current, albums, originals) => {
+      if (current?.publish !== 'private') throw new LibraryError('请检查原照片是否仍在私密相册');
+      const photo = current.photos.find(p=>p.id === photoId);
+      if (!photo || !/^[a-f0-9]{64}$/.test(hash) || photo.receivedHash !== hash) {
+        throw new LibraryError('照片记录已更改，请重新打开无线传图');
+      }
+      originals.add(file.slice(0,file.size,file.type), photoId);
+      return current;
+    });
+    return display(album);
   }
 
   async function save(info, selected = [], progress, receivedHash) {
@@ -305,5 +322,5 @@
   }
   const restore = id => takeFromTrash(id, true);
   const purge = id => takeFromTrash(id, false);
-  window.library = { load, save, full, remove, cover, reorder, recycle, trash, restore, purge };
+  window.library = { load, save, full, repairOriginal, remove, cover, reorder, recycle, trash, restore, purge };
 })();

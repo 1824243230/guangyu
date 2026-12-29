@@ -58,11 +58,21 @@
       <div class="lan-tabs">${modes.map(([mode,svg,label]) => `<button data-mode="${mode}">${icon(svg,17)}${label}</button>`).join('')}</div>
       <div class="lan-body"><div class="lan-screen"></div><p class="lan-note" role="status"></p></div>`;
     const $ = s => dialog.querySelector(s);
-    const known = new Set(albums.flatMap(a => a.photos.map(p => p.receivedHash)).filter(h => /^[a-f0-9]{64}$/.test(h)));
-    // Other imports (including earlier app versions) have no stored hash. Only
-    // read the bytes if an incoming file has the same length. Cache for this session.
-    const existing = albums.flatMap(a => a.photos.filter(p => !known.has(p.receivedHash)));
-    let bySize;
+    // A thumbnail and transfer digest can outlive the original. Keep the ID
+    // so we can check that file and repair the exact private record on resend.
+    const known = new Map(), existing = [];
+    function remember(hash, photo) {
+      if (!known.has(hash)) known.set(hash, []);
+      known.get(hash).push(photo);
+    }
+    for (const a of albums) {
+      for (const p of [...a.photos].reverse()) {
+        if (/^[a-f0-9]{64}$/.test(p.receivedHash)) {
+          remember(p.receivedHash, {id:p.id, repairAlbum:a.publish === 'private' ? a.id : null});
+        } else existing.push(p.id);
+      }
+    }
+    let bySize, repaired = 0, conflicts = 0;
     let mode = remoteFirst ? 'remote' : album ? 'send' : 'camera';
     let remote, model = remoteFirst ? 'nikon' : 'sony';
     try { model = JSON.parse(localStorage.getItem('gy:cameraModel')) || model; } catch {}
@@ -188,6 +198,8 @@
       const count = skipped + duplicates;
       box.innerHTML = `<div class="lan-row"><b>本次已入库 ${received.length} 张</b>
         <small>跳过 ${count} · 待入库 ${items.length}</small></div>
+        ${repaired ? `<small>其中 ${repaired} 张已补回原私密相册。</small>` : ''}
+        ${conflicts ? `<small>${conflicts} 张本机原图内容不符，已保留旧文件，另存校验通过的新图。</small>` : ''}
         ${received.length ? `<div class="lan-strip">${received.slice(-5).reverse().map((p,i)=>`<button data-frame="${received.length-1-i}"><img src="${escape(p.thumb)}" alt="${escape(p.name)}"></button>`).join('')}
         <button class="soft" data-lan="view">${running?'停止并查看':'查看相册'}</button></div>
         <small>点击缩略图放大。停在最后一张会跟随新片，放大检查时暂停跟随。</small>` : ''}
@@ -215,7 +227,18 @@
       tabs();
       message('正在开启本机接收…');
       try {
-        const data = await call('start',{ip,mode,privateNetwork,known:sessionMode()?[]:[...known]});
+        const hashes = [];
+        if (!sessionMode() && known.size) {
+          // Bound work before showing the QR code. Remaining files are checked
+          // on arrival. Never tell the sender to skip based on metadata alone.
+          const budget = {files:128, bytes:sizeLimit};
+          for (const hash of known.keys()) {
+            if (!budget.files || !budget.bytes) break;
+            if ((await checkLocal(hash, undefined, budget)).duplicate) hashes.push(hash);
+            if (turn !== serial) return;
+          }
+        }
+        const data = await call('start',{ip,mode,privateNetwork,known:hashes});
         if (turn !== serial) return;
         session = data;
         running = true;
@@ -229,52 +252,91 @@
         tabs();
       }
     }
-    async function duplicate(item) {
-      if (known.has(item.id)) return true;
+    // Only hash manual imports of the matching size. A missing key is
+    // unrelated to the new transfer, whereas a failed database read must abort.
+    async function findManualMatch(item) {
       if (!bySize) {
         const index = new Map();
-        for (const p of existing) {
-          const size = (await library.full(p.id)).size;
-          if (!index.has(size)) index.set(size,[]);
-          index.get(size).push(p);
+        for (const id of existing) {
+          const file = await library.full(id,{allowMissing:true});
+          if (!file) continue;
+          if (!index.has(file.size)) index.set(file.size,[]);
+          index.get(file.size).push(id);
         }
         bySize = index;
       }
-      for (const p of bySize.get(item.size) || []) {
-        known.add(await digest(await library.full(p.id)));
+      for (const id of bySize.get(item.size) || []) {
+        const file = await library.full(id,{allowMissing:true});
+        if (!file) continue;
+        const hash = await digest(file);
+        if (!known.has(hash)) remember(hash,{id});
       }
       bySize.delete(item.size);
-      return known.has(item.id);
+    }
+    async function checkLocal(hash, size, budget) {
+      let missing, conflict = false;
+      for (const photo of known.get(hash) || []) {
+        if (budget && !budget.files) break;
+        if (budget) budget.files--;
+        const file = await library.full(photo.id,{allowMissing:true});
+        if (!file) {
+          if (photo.repairAlbum) missing = photo;
+          continue;
+        }
+        if (budget && file.size > budget.bytes) continue;
+        if (budget) budget.bytes -= file.size;
+        if (file.size && file.size <= sizeLimit && (size === undefined || file.size === size)
+            && await digest(file) === hash) return {duplicate:true};
+        // Do not overwrite a file whose bytes disagree with its transfer record.
+        conflict = true;
+      }
+      return {missing, conflict};
     }
     async function importPhoto(item) {
-      const exists = await duplicate(item);
-      if (exists) {
+      if (!known.has(item.id)) await findManualMatch(item);
+      const {duplicate, missing, conflict} = await checkLocal(item.id, item.size);
+      if (duplicate) {
         duplicates++;
       } else {
         const response = await fetch('/_inbox/' + item.id, {cache:'no-store'});
         if (!response.ok || item.size > sizeLimit) throw new Error('无法读取接收箱原图');
         const blob = await response.blob();
-        if (blob.size !== item.size || await digest(blob) !== item.id) throw new Error('照片校验未通过，请重新传输');
+        if (blob.size !== item.size || await digest(blob) !== item.id) {
+          throw new Error('照片校验未通过，请重试入库。若仍失败，请确认发送端保留原图，再移除首张暂存并重新传输。');
+        }
         const file = new File([blob],item.name,{type:item.type});
-        destination = await library.save(destination || {
-          title, category:'日常', date, tags:['无线传图'], publish:'private'
-        },[file],null,item.id);
-        updateAlbum(destination);
-        target = destination.id;
-        const photo = {...destination.photos[destination.photos.length-1], albumTitle:destination.title};
+        let album, record;
+        if (missing) {
+          album = await library.repairOriginal(missing.repairAlbum,missing.id,item.id,file);
+          record = album.photos.find(p=>p.id === missing.id);
+          if (destination?.id === album.id) destination = album;
+          repaired++;
+        } else {
+          album = await library.save(destination || {
+            title, category:'日常', date, tags:['无线传图'], publish:'private'
+          },[file],null,item.id);
+          destination = album;
+          record = album.photos[album.photos.length-1];
+          remember(item.id,{id:record.id,repairAlbum:album.id});
+          if (conflict) conflicts++;
+        }
+        updateAlbum(album);
+        target = album.id;
+        const photo = {...record, albumTitle:album.title};
         received.push(photo);
         liveFrame?.(photo);
-        known.add(item.id);
       }
       // Removing a native copy is safe only after the IndexedDB transaction committed.
       await call('remove',{id:item.id,imported:true});
-      return !exists;
+      return !duplicate;
     }
     async function saveRemote(id) {
       reading = true;
       try {
         const state = await call('state');
-        const item = state.items.find(item=>item.id===id && item.source==='camera');
+        // The native inbox shares identical bytes across protocols. A JPEG
+        // already staged by a peer retains that source even after a capture.
+        const item = state.items.find(item=>item.id===id && item.type==='image/jpeg');
         if (!item) throw new Error('未找到本次照片，请检查接收箱');
         return await importPhoto(item);
       } finally { reading = false; }

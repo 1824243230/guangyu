@@ -416,7 +416,7 @@
     const files = new Map(data.originals.map(o => [o.id, o.blob]));
     for (const album of data.albums) for (const photo of album.photos) {
       const file = files.get(photo.id);
-      if (!file) continue;
+      if (!file?.size) continue;
       if (!sizes.has(file.size)) sizes.set(file.size, []);
       sizes.get(file.size).push({album, photo, file});
     }
@@ -447,20 +447,37 @@
   }
   function storage(data) {
     const sum = values => values.reduce((x,y) => x + y, 0);
-    const files = new Map(data.originals.map(o => [o.id, o.blob.size]));
-    const photos = albums => sum(albums.map(a => sum(a.photos.map(p => files.get(p.id) + p.thumb.size))));
+    const files = new Map(data.originals.map(o => [o.id, o.blob?.size || 0]));
+    const missing = [];
+    function photos(albums, inTrash = false) {
+      let bytes = 0;
+      for (const album of albums) for (const photo of album.photos) {
+        const original = files.get(photo.id) || 0;
+        if (!original) missing.push({album, photo, inTrash});
+        bytes += original + photo.thumb.size;
+      }
+      return bytes;
+    }
     const metadata = [...data.albums,...data.trash,...data.studio,...Object.entries(data.prefs)];
-    const bytes = [photos(data.albums), photos(data.trash.map(t => t.album)),
+    const bytes = [photos(data.albums), photos(data.trash.map(t => t.album), true),
       sum(data.studio.map(item => item.blob instanceof Blob ? item.blob.size : 0)),
       metadata.length ? encoder.encode(JSON.stringify(metadata)).length : 0];
     const total = sum(bytes);
     const labels = ['相册与原图','回收站','工作台图片','资料与设置'];
-    return `<div class="bk-overview">
+    const warning = missing.length ? `<details class="bk-warning bk-missing">
+      <summary>原图缺失 ${missing.length} 张 · 查看明细</summary>
+      <p>当前仅统计仍在本机的文件。请先另存可用原图，再从原设备补回缺失文件或从完整备份恢复。</p>
+      <ul>${missing.map(({album,photo,inTrash}) =>
+        `<li>${inTrash ? '回收站 · ' : ''}${esc(album.title)} · ${esc(photo.name)}</li>`).join('')}</ul>
+    </details>` : '';
+    const html = `<div class="bk-overview">
       <small>本机数据估算</small><strong>${size(total)}</strong>
       <span>${data.albums.length} 本相册 · ${sum(data.albums.map(a => a.photos.length))} 张照片</span>
       <div class="bk-meter" aria-hidden="true">${bytes.map(n => `<i data-portion="${n / (total || 1) * 100}"></i>`).join('')}</div>
       <div class="bk-sizes">${labels.map((label,i)=>`<div><i></i>${label}<b>${size(bytes[i])}</b></div>`).join('')}</div>
+      ${warning}
     </div>`;
+    return {html, missing:missing.length, missingInAlbums:missing.filter(m=>!m.inTrash).length};
   }
   const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   let session = null;
@@ -489,7 +506,7 @@
     <input id="backup-file" type="file" accept="application/octet-stream" aria-label="选择光屿备份文件" hidden>`;
     const $ = selector => dialog.querySelector(selector);
     const area = $('.bk-content'), title = $('#bk-title'), status = $('.bk-status');
-    let data, mode, busy = false, incoming;
+    let data, overview, mode, busy = false, incoming;
     const urls = [];
     const release = () => {
       urls.splice(0).forEach(url => URL.revokeObjectURL(url));
@@ -500,7 +517,7 @@
       mode = 'home';
       title.textContent = '存储与备份';
       status.textContent = '';
-      area.innerHTML = storage(data) + `<div class="bk-options">
+      area.innerHTML = overview.html + `<div class="bk-options">
         <button data-backup="export">${icon('download',21)}
           <span>导出离线备份<small>将相册、工作台和设置保存到一个文件</small></span>${icon('right',17)}</button>
         <button data-backup="import">${icon('upload',21)}
@@ -532,7 +549,8 @@
       const tag = typeof onAlbum === 'function' ? 'button' : 'div';
       area.innerHTML = `<div class="bk-summary"><strong>${groups.length ? groups.length + ' 组完全相同的照片' : '未发现重复照片'}</strong>
         <p>${extra ? `重复 ${extra} 张，原图合计 ${size(savings)}。${tag === 'button' ? '轻点照片可打开所在相册。' : ''}`
-            : '已比较所有本机相册的原图，示例和回收站未参与。'}</p></div>` +
+            : '已比较本机相册中可用的原图，示例和回收站未参与。'}</p>
+        ${overview.missingInAlbums ? `<p>已跳过原图缺失的 ${overview.missingInAlbums} 张照片。</p>` : ''}</div>` +
         groups.map((group,i) => `<div class="bk-group">
           <h3>第 ${i + 1} 组 · ${size(group[0].file.size)} / 张</h3>${group.map(({album,photo}) => {
             const url = URL.createObjectURL(photo.thumb);
@@ -603,6 +621,12 @@
         case 'close': return close();
         case 'import': return $('#backup-file').click();
         case 'export': return task('正在校验原片…', async () => {
+          if (overview.missing) {
+            const warning = $('.bk-missing');
+            warning.open = true;
+            warning.scrollIntoView({block:'nearest'});
+            throw new BackupError('缺少 ' + overview.missing + ' 张原图，未导出备份。请查看缺失明细。');
+          }
           const file = await pack(data,progress('正在准备备份'));
           status.textContent = '请选择保存位置';
           status.textContent = await exportToDevice(file,progress('正在写入'));
@@ -630,6 +654,7 @@
     task('正在统计本机数据…', async () => {
       check(await recovery && !localStorage.getItem(journal), '上次恢复中断，请释放存储空间并重新打开光屿。');
       data = await snapshot();
+      overview = storage(data);
       home();
     });
   }

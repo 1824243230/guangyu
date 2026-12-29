@@ -15,6 +15,8 @@ dist/preview/*
 !dist/preview/tablet-camera.png
 !dist/preview/tablet-pair.png
 !dist/preview/phone-send.png
+!dist/preview/phone-save.png
+!dist/preview/tablet-save.png
 !dist/preview/tablet-nikon.png
 !dist/preview/tablet-remote.png
 !dist/preview/tablet-viewfinder.png

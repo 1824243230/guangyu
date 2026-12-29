@@ -248,3 +248,62 @@ test('JPEG copy is private, source bytes are preserved, native cancellation and 
   assert.equal(result.equal, true);
   assert.equal(await page.evaluate(() => signature('.dv-original')), original);
 });
+
+async function openBatch(t) {
+  const {page, click, action} = await openApp(t, 393);
+  await click('.import');
+  const inputs = ['p1-1','p1-2','p2-1'].map(name => join(web, 'assets/photos/', name+'.webp'));
+  await (await page.waitForSelector('#files')).uploadFile(...inputs);
+  await click('#submit');
+  for (const name of ['manage','batch','select-all','batch-edit']) await click('[data-action='+name+']');
+  await page.waitForSelector('.dv-shell [data-do=save]:enabled');
+  async function save(edge = '3200') {
+    await action('save');
+    await page.select('#dv-edge', edge);
+    await action('copy');
+    await page.waitForSelector('.dv-overlay[hidden]');
+    return page.evaluate(async () => {
+      const copies = (await library.load()).filter(a => a.tags.includes('暗房副本'));
+      return {message:document.querySelector('.dv-tip').textContent,
+        names:copies.flatMap(a => a.photos.map(p => p.name))};
+    });
+  }
+  return {page, save};
+}
+
+test('Batch copies continue past a missing original and retry only unfinished photos at the same size', async t => {
+  const {page, save} = await openBatch(t);
+  await page.evaluate(async () => {
+    const [album] = await library.load();
+    const id = album.photos[1].id;
+    const full = library.full;
+    library.full = (key, opts) => key === id ? Promise.reject(new Error('原图不存在')) : full(key, opts);
+    window.restoreOriginal = () => { library.full = full; };
+  });
+  const partial = await save();
+  assert.deepEqual(partial.names, ['p1-1-光屿.jpg','p2-1-光屿.jpg']);
+  assert.match(partial.message, /已保存 2 张.*第 2 张.*原图不存在/);
+  await page.evaluate(() => restoreOriginal());
+  const retry = await save();
+  assert.deepEqual(retry.names, [...partial.names, 'p1-2-光屿.jpg']);
+  assert.match(retry.message, /已保存 1 张/);
+  const resized = await save('1600');
+  assert.equal(resized.names.length, 6);
+});
+
+test('Batch copies stop at a library write failure, then resume without duplicating committed files', async t => {
+  const {page, save} = await openBatch(t);
+  await page.evaluate(() => {
+    const write = library.save;
+    let attempts = 0;
+    library.save = async (...args) => {
+      if (++attempts === 2) throw new Error('存储空间不足');
+      return write(...args);
+    };
+  });
+  const partial = await save();
+  assert.deepEqual(partial.names, ['p1-1-光屿.jpg']);
+  assert.match(partial.message, /已保存 1 张.*存储空间不足/);
+  const retry = await save();
+  assert.deepEqual(retry.names, ['p1-1-光屿.jpg','p1-2-光屿.jpg','p2-1-光屿.jpg']);
+});

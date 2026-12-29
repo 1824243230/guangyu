@@ -4,7 +4,7 @@
   const $ = selector => document.querySelector(selector);
   const main = $('#main');
   const sheet = $('#sheet');
-  const version = '1.7.1';
+  const version = '1.7.4';
   const nav = [
     ['home', '首页', 'home'], ['albums', '作品集', 'album'], ['categories', '分类', 'grid'],
     ['likes', '收藏', 'heart'], ['studio', '工作台', 'studio']
@@ -153,6 +153,7 @@
   function back() {
     if (pending) return true;
     if (locked) return false;
+    if (window.photoExport?.back()) return true;
     if (window.lightRoom?.back()) return true;
     if (window.develop?.back()) return true;
     if (window.wireless?.back() || window.backup?.back() || window.studio?.back() || window.showcase?.back()) return true;
@@ -607,6 +608,7 @@
     const edit = `<button class="soft" data-action="manage">${page.manage ? '完成' : '管理'}</button>`;
     const tools = page.selection ? `<div class="manage">
       <button data-action="batch">取消</button><button data-action="select-all">${page.selection.size===a.photos.length?'取消全选':'全选'}</button>
+      <button data-action="batch-save" ${page.selection.size?'':'disabled'}>${icon('download',17)}保存所选</button>
       <button data-action="batch-edit" ${page.selection.size?'':'disabled'}>${icon('palette',17)}批量修图</button>
       <button data-action="wireless" ${page.selection.size?'':'disabled'}>${icon('wifi',17)}同步所选</button>
       ${page.canPick?'<button data-action="batch-pick">加入代表作</button>':''}
@@ -617,6 +619,7 @@
       <button data-action="batch">${icon('check',17)}多选</button>
       <button data-action="wireless">${icon('wifi',17)}无线传图</button>
       <button data-action="reorder">${icon('sort',17)}排序</button>`}
+      <button data-action="save-album">${icon('download',17)}保存整本</button>
       <button data-action="delete" class="danger">${icon('trash',17)}删除相册</button></div>` : '';
     const tags = a.tags.map(tag => `<button data-tag="${esc(tag)}"># ${esc(tag)}</button>`).join('');
     const fields = Object.keys(extra).filter(key=>a[key]);
@@ -1029,6 +1032,8 @@
           if (!page.selection.size) return toast('请选择照片');
           return chooseWorks([...page.selection],true);
         case 'batch-delete': return removeDialog(album,null,page.selection);
+        case 'save-album': return photoExport.open(album.photos);
+        case 'batch-save': return photoExport.open(album.photos.filter(p=>page.selection.has(p.id)));
         case 'batch-edit': {
           const batch = photos([album]).filter(p => page.selection.has(p.id));
           if (batch.length) editPhotos(batch[0], batch);

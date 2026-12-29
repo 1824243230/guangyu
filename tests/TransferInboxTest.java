@@ -48,7 +48,33 @@ public class TransferInboxTest {
         return box.receive(name, bytes.length, hash(bytes), new ByteArrayInputStream(bytes));
     }
 
-    private static void concurrent(File directory, byte[] jpeg) throws Exception {
+    private static void repair(File directory, byte[] jpeg) throws Exception {
+        TransferInbox box = new TransferInbox(directory);
+        String id = hash(jpeg);
+        assert peer(box, "original.jpg", jpeg);
+        File first = box.get(id).file;
+        byte[] damaged = jpeg.clone();
+        damaged[40] ^= 1;
+        Files.write(first.toPath(), damaged);
+        // A failed retry must leave the only copy untouched.
+        rejected(() -> box.receive("bad.jpg", jpeg.length, id, new ByteArrayInputStream(damaged)));
+        rejected(() -> box.receive("short.jpg", jpeg.length, id,
+                new ByteArrayInputStream(Arrays.copyOf(jpeg, 50))));
+        assert Arrays.equals(Files.readAllBytes(first.toPath()), damaged);
+        assert directory.list().length == 1;
+        assert peer(new TransferInbox(directory), "retry.jpg", jpeg) : "Same-size corruption was skipped";
+        assert Arrays.equals(Files.readAllBytes(first.toPath()), jpeg);
+        assert !peer(box, "duplicate.jpg", jpeg);
+
+        Files.write(first.toPath(), Arrays.copyOf(jpeg, 50));
+        assert box.receive("camera.jpg", -1, null, new ByteArrayInputStream(jpeg)) : "Truncated file was skipped";
+        assert Arrays.equals(Files.readAllBytes(first.toPath()), jpeg);
+        assert !box.receive("again.jpg", -1, null, new ByteArrayInputStream(jpeg));
+        assert directory.list().length == 1;
+        box.remove(id);
+    }
+
+    private static void concurrent(File directory, byte[] jpeg, boolean repair) throws Exception {
         // Hold a live transfer open across Activity recreation and a second upload.
         CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
         ByteArrayInputStream stream = new ByteArrayInputStream(jpeg) {
@@ -63,20 +89,26 @@ public class TransferInboxTest {
             }
         };
         TransferInbox original = new TransferInbox(directory);
+        if (repair) {
+            assert peer(original, "pending.jpg", jpeg);
+            Files.write(original.get(hash(jpeg)).file.toPath(), new byte[0]);
+        }
         FutureTask<Boolean> result = new FutureTask<>(() -> original.receive("A.jpg", -1, null, stream));
         new Thread(result).start();
         try {
             assert started.await(5, TimeUnit.SECONDS);
             TransferInbox recreated = new TransferInbox(directory);
-            assert recreated.list().isEmpty();
-            assert directory.list().length == 1;
+            assert recreated.list().size() == (repair ? 1 : 0);
+            assert directory.list().length == (repair ? 2 : 1);
             assert peer(recreated, "B.jpg", jpeg);
         } finally {
             release.countDown();
         }
         assert !result.get(5, TimeUnit.SECONDS);
         assert original.list().size() == 1;
-        assert original.get(hash(jpeg)).name.equals("B.jpg");
+        TransferInbox.Entry item = original.get(hash(jpeg));
+        assert item.name.equals(repair ? "pending.jpg" : "B.jpg");
+        assert Arrays.equals(Files.readAllBytes(item.file.toPath()), jpeg);
         assert directory.list().length == 1;
         original.remove(hash(jpeg));
     }
@@ -129,7 +161,9 @@ public class TransferInboxTest {
         box.remove(first.id);
         rejected(() -> box.get(first.id));
         assert directory.list().length == 0;
-        concurrent(directory, jpeg);
+        repair(directory, jpeg);
+        concurrent(directory, jpeg, false);
+        concurrent(directory, jpeg, true);
 
         // Check byte and count ceilings without allocating a gigabyte of samples.
         assert peer(box, "a.jpg", jpeg);
@@ -138,9 +172,15 @@ public class TransferInboxTest {
             rejected(() -> peer(box, "b.jpg", next));
         }
         box.remove(first.id);
-        for (int i = 0; i < 200; ++i) {
+        assert peer(box, "last.jpg", jpeg);
+        for (int i = 0; i < 199; ++i) {
             assert new File(directory, String.format("%064x.peer.YS5qcGc.jpg", i)).createNewFile();
         }
+        assert !peer(box, "duplicate.jpg", jpeg);
+        Files.write(box.get(first.id).file.toPath(), new byte[0]);
+        assert peer(box, "repair.jpg", jpeg);
+        assert directory.list().length == 200;
+        assert Arrays.equals(Files.readAllBytes(box.get(first.id).file.toPath()), jpeg);
         rejected(() -> peer(box, "b.jpg", next));
         for (File file : directory.listFiles()) assert file.delete();
         assert directory.delete() && root.delete();

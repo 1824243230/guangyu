@@ -155,6 +155,7 @@
             <div class="viewer-title"></div>
             <div class="viewer-count"></div>
           </div>
+          ${window.photoExport ? '<button type="button" class="viewer-button viewer-save" aria-label="保存原图到本机">' + window.icon('download',19) + '保存</button>' : ''}
           ${button('heart', '收藏照片')}
         </div>
         ${button('prev', '上一张')}${button('next', '下一张')}
@@ -268,7 +269,7 @@
     }
 
     function handleKey(event) {
-      if (window.develop?.isOpen()) return;
+      if (window.develop?.isOpen() || window.photoExport?.isOpen()) return;
       if (event.key === 'Tab') dialog.classList.remove('viewer-immersive');
       if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
       event.preventDefault();
@@ -277,6 +278,7 @@
     }
 
     get('back').onclick = back;
+    if (get('save')) get('save').onclick = () => photoExport.open([photos[index]]);
     if (onEdit) get('edit').onclick = () => onEdit(photos[index]);
     heart.onclick = () => setLiked(toggleLike(photos[index].id));
     get('prev').onclick = () => step(-1);
@@ -296,7 +298,7 @@
     // Follow new shots only at the end of the roll. Never interrupt a zoom or a swipe.
     onLive?.(photo => {
       if (closeCurrent !== close) return;
-      const follow = index === photos.length - 1 && !occupied() && !window.develop?.isOpen();
+      const follow = index === photos.length - 1 && !occupied() && !window.develop?.isOpen() && !window.photoExport?.isOpen();
       photos.push(photo);
       if (follow) render(photos.length - 1);
       else {

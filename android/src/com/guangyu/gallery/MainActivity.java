@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private CardExport cardExport;
     private BackupExport backupExport;
     private BackupExport jpegExport;
+    private PhotoExport photoExport;
     private Wireless wireless;
     private LightRoom lightRoom;
     private ValueCallback<Uri[]> imagePicker;
@@ -109,6 +110,8 @@ public final class MainActivity extends Activity {
         gallery.addJavascriptInterface(backupExport, "GuangyuBackup");
         jpegExport = new BackupExport(this, gallery, BackupExport.Kind.JPEG);
         gallery.addJavascriptInterface(jpegExport, "GuangyuJpeg");
+        photoExport = new PhotoExport(this, gallery);
+        gallery.addJavascriptInterface(photoExport, "GuangyuPhotos");
         gallery.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
@@ -247,6 +250,10 @@ public final class MainActivity extends Activity {
             jpegExport.onResult(result, data);
             return;
         }
+        if (code == PhotoExport.REQUEST) {
+            photoExport.onResult(result, data);
+            return;
+        }
         if (code == TAKE_PHOTO) {
             finishCamera(result == RESULT_OK);
             return;
@@ -317,6 +324,8 @@ public final class MainActivity extends Activity {
         gallery.removeJavascriptInterface("GuangyuDisplay");
         gallery.removeJavascriptInterface("GuangyuBackup");
         gallery.removeJavascriptInterface("GuangyuJpeg");
+        gallery.removeJavascriptInterface("GuangyuPhotos");
+        photoExport.destroy();
         backupExport.destroy();
         jpegExport.destroy();
         FrameLayout parent = (FrameLayout) gallery.getParent();

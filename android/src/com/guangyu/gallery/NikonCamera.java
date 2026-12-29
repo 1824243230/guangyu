@@ -22,7 +22,7 @@ final class NikonCamera {
     private static final int READY = 0x90C8, RELEASE = 0x9207;
     private final Wire wire;
     private final Set<Integer> ops = new HashSet<>(), properties = new HashSet<>();
-    private boolean session, waiting, control, live;
+    private boolean session, waiting, control, live, restartAfterCapture;
     private int frameCommand;
     private long lastFrame, lastRelease;
 
@@ -192,18 +192,21 @@ final class NikonCamera {
 
     byte[] frame() throws IOException {
         if (!live) throw new IOException("取景未开启");
-        for (int retry = 0; retry < 24; retry++) {
+        for (int busy = 0; busy < 24;) {
             PtpLink.Result result = wire.command(frameCommand, true);
-            if (result.code == BUSY) { pause(70); continue; }
+            if (result.code == BUSY) { busy++; pause(70); continue; }
             if (result.code == 0x2005 && frameCommand == IMAGE_EX && ops.contains(IMAGE)) {
                 frameCommand = IMAGE;
                 continue;
             }
-            if (result.code == 0xA00B && lastRelease != 0 && retry == 0) {
-                // Some cameras exit live view after still capture. Never repeat a shutter command.
+            // Busy responses can precede a stopped preview. Only the first post-capture
+            // frame may restart live view, once, without ever repeating the release.
+            if (result.code == 0xA00B && restartAfterCapture) {
+                restartAfterCapture = false;
                 startLive();
                 continue;
             }
+            restartAfterCapture = false;
             if (result.code != OK) throw error("读取取景画面", result.code);
             byte[] frame = jpeg(result.data);
             lastFrame = System.nanoTime();
@@ -242,13 +245,14 @@ final class NikonCamera {
         // A missing or late acknowledgement must never cause a second exposure.
         if (ops.contains(RELEASE)) checked("快门", RELEASE, false, autofocus ? -2 : -1, 0);
         else checked("快门", 0x100E, false, 0, 0);
+        restartAfterCapture = true;
     }
 
     void end() {
         if (live) attempt(END);
         if (control) attempt(APPLICATION, 0);
         if (session) attempt(0x1003);
-        live = session = control = waiting = false;
+        live = session = control = waiting = restartAfterCapture = false;
         lastFrame = lastRelease = 0;
     }
 

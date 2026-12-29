@@ -58,6 +58,10 @@
 .bk-review { margin: 14px 2px; }
 .bk-review p { display: flex; justify-content: space-between; padding: 5px 0; }
 .bk-warning { padding: 12px 15px; border-radius: 15px; background: #ffab551f; }
+.bk-missing { margin-top: 14px; }
+.bk-missing summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+.bk-missing p { margin: 6px 0; }
+.bk-missing ul { padding-left: 16px; max-height: 24vh; overflow: auto; }
 .bk-footer { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 12px; }
 .bk-footer button { flex: 1; }
 .bk-footer .primary { flex: 2; }

@@ -6,10 +6,16 @@ import android.app.UiAutomation;
 import android.accessibilityservice.AccessibilityService;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
+import android.content.ContentUris;
 import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.SystemClock;
+import android.provider.MediaStore;
+import android.provider.MediaStore.Images.Media;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -19,11 +25,17 @@ import android.view.WindowManager;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -281,6 +293,72 @@ public final class GallerySmoke extends Instrumentation {
         throw new AssertionError("Command not received");
     }
 
+    private static byte[] bytes(InputStream source) throws IOException {
+        if (source==null) throw new IOException("Cannot open photo");
+        try (InputStream in=source; ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+            byte[] chunk=new byte[8192];
+            int n;
+            while ((n=in.read(chunk))!=-1) out.write(chunk,0,n);
+            return out.toByteArray();
+        }
+    }
+
+    // Compare only published, app-owned images in the destination album.
+    private static Map<Uri,String> publishedPhotos(Activity app,String mime) {
+        Uri collection=Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        Map<Uri,String> rows=new HashMap<>();
+        String where=Media.OWNER_PACKAGE_NAME+"=? AND "+Media.IS_PENDING+"=0 AND "+
+                Media.MIME_TYPE+"=? AND "+Media.RELATIVE_PATH+" IN (?,?)";
+        String[] args={app.getPackageName(),mime,"Pictures/Guangyu/","Pictures/Guangyu"};
+        try (Cursor c=app.getContentResolver().query(collection,
+                new String[]{Media._ID,Media.DISPLAY_NAME},where,args,null)) {
+            if (c==null) throw new AssertionError("MediaStore query failed");
+            while (c.moveToNext()) rows.put(ContentUris.withAppendedId(collection,c.getLong(0)),c.getString(1));
+        }
+        return rows;
+    }
+
+    private void exportOriginal(Activity app,byte[] original,boolean fromViewer) throws Exception {
+        if (Build.VERSION.SDK_INT<29) return;
+        expect("system album bridge","window.photoExport && window.GuangyuPhotos?.album()");
+        String mime=fromViewer?"image/webp":"image/jpeg";
+        String extension=fromViewer?".webp":".jpg";
+        ContentResolver resolver=app.getContentResolver();
+        Map<Uri,String> before=publishedPhotos(app,mime), created=new HashMap<>();
+        try {
+            for (int copy=1;copy<=2;copy++) {
+                if (fromViewer) tap(".viewer-save");
+                else click("[data-action=batch-save]");
+                expect("save original prompt","document.querySelector('dialog.photo-export[open] [data-export=confirm]:enabled')");
+                click("[data-export=confirm]");
+                expect("saved original "+copy,"document.querySelector('dialog.photo-export[data-saved=\"1\"] [data-export=done]:enabled')");
+                step="published "+mime+" copy "+copy;
+                Map<Uri,String> rows=publishedPhotos(app,mime);
+                if (!rows.entrySet().containsAll(before.entrySet()) || !rows.entrySet().containsAll(created.entrySet()))
+                    throw new AssertionError("Export replaced a previous file");
+                rows.keySet().removeAll(before.keySet());
+                rows.keySet().removeAll(created.keySet());
+                if (rows.size()!=1) throw new AssertionError("Expected one new "+mime+" in Pictures/Guangyu, found "+rows.size());
+                Uri photo=rows.keySet().iterator().next();
+                if (!Arrays.equals(original,bytes(resolver.openInputStream(photo))))
+                    throw new AssertionError("Exported bytes differ from the original");
+                String name=rows.get(photo);
+                boolean duplicateName=created.containsValue(name) || before.containsValue(name);
+                created.put(photo,name);
+                if (duplicateName || !name.endsWith(extension)) throw new AssertionError("Unexpected filename "+name);
+                click("[data-export=done]");
+                String target=fromViewer?".viewer-shell[open]":"[data-action=batch-save]:enabled";
+                expect("return after export","!document.querySelector('dialog.photo-export[open]') && document.querySelector('"+target+"')");
+            }
+            report.append("MediaStore ").append(mime).append(" original bytes and same-name copies OK\n");
+        } finally {
+            // Never delete a pre-existing image or an unverified row.
+            for (Uri uri:created.keySet()) resolver.delete(uri,null,null);
+        }
+        if (!publishedPhotos(app,mime).equals(before)) throw new AssertionError("Test album cleanup failed");
+        report.append("MediaStore test copy cleanup OK\n");
+    }
+
     private void runChecks() throws Exception {
         step = "launch";
         Intent launch = new Intent(Intent.ACTION_MAIN)
@@ -299,6 +377,22 @@ public final class GallerySmoke extends Instrumentation {
                     "window.verifiedCopy=img.naturalWidth>0 && original.width===p.width && original.height===p.height;"+
                     "original.close()})()");
             expect("cold start thumbnail and JPEG decode","window.verifiedCopy");
+            if (Build.VERSION.SDK_INT>=29) {
+                // Save the actual JPEG from the app's persistent library, independently of bundled examples.
+                evaluate("void (async()=>{const id='"+saved+"';const reader=new FileReader();"+
+                        "window.savedAlbum=(await library.load()).find(a=>a.photos.some(p=>p.id===id)).id;"+
+                        "reader.onload=()=>{window.jpeg64=reader.result.split(',')[1]};"+
+                        "reader.readAsDataURL(await library.full(id))})()");
+                expect("JPEG in library","window.jpeg64");
+                String album=new JSONArray("["+evaluate("window.savedAlbum")+"]").getString(0);
+                String jpeg=new JSONArray("["+evaluate("window.jpeg64")+"]").getString(0);
+                click(".desktop-nav [data-page=albums]");
+                click("[data-album="+album+"]");
+                click("[data-action=manage]");
+                click("[data-action=batch]");
+                click("[data-select-photo="+saved+"]");
+                exportOriginal(app,java.util.Base64.getDecoder().decode(jpeg),false);
+            }
             return;
         }
         expect("offline Android bridges","window.GuangyuJpeg && window.GuangyuWireless && window.GuangyuBackup");
@@ -331,9 +425,12 @@ public final class GallerySmoke extends Instrumentation {
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
         expect("home again","document.querySelector('.hero')");
         click(".desktop-nav [data-page=albums]");
-        click("[data-album=p4]");
+        click("[data-album=p1]");
         click(".open-photo");
         expect("viewer","document.querySelector('.viewer-image')?.naturalWidth>0");
+        expect("sample original","document.querySelector('.viewer-image').src.endsWith('/assets/photos/p1-1.webp')");
+        // The sample crosses the 192 KiB bridge chunk boundary.
+        exportOriginal(app,bytes(app.getAssets().open("assets/photos/p1-1.webp")),true);
         click(".viewer-edit");
         expect("editor","document.querySelector('.dv-shell [data-do=save]:enabled')");
         click("[data-do=suggest]");

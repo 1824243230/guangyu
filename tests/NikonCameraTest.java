@@ -10,6 +10,7 @@ import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -150,7 +151,8 @@ public final class NikonCameraTest {
     }
 
     private static class Wire implements NikonCamera.Wire {
-        int count, driveCode = OK, controlCode = OK, openCode = OK;
+        int count, starts, driveCode = OK, controlCode = OK, openCode = OK;
+        final ArrayDeque<Integer> frameCodes = new ArrayDeque<>();
         byte[] description = info("Nikon Z50II",LIVE), drive = {1,0};
         boolean lost;
         @Override public PtpLink.Result command(int op, boolean input, int... params) throws IOException {
@@ -161,7 +163,11 @@ public final class NikonCameraTest {
                 case 0x1001: data = description; break;
                 case 0x9435: code = controlCode; break;
                 case 0x1015: data = drive; code = driveCode; break;
-                case 0x9203: data = image; break;
+                case 0x9201: starts++; break;
+                case 0x9203:
+                    if (!frameCodes.isEmpty()) code = frameCodes.remove();
+                    if (code == OK) data = image;
+                    break;
                 case 0x9207: case 0x100e:
                     count++;
                     if (lost) throw new IOException("No acknowledgement");
@@ -170,6 +176,44 @@ public final class NikonCameraTest {
             }
             return new PtpLink.Result(code,data,new int[0]);
         }
+    }
+
+    private static void postCaptureRecovery() throws IOException {
+        Wire wire = new Wire();
+        NikonCamera camera = new NikonCamera(wire);
+        camera.open(false);
+        camera.frame();
+        camera.release(true);
+        // A body can be busy before it reports that capture stopped live view.
+        wire.frameCodes.addAll(Arrays.asList(0x2019,0xa00b,0x2019,OK));
+        assert Arrays.equals(camera.frame(),image);
+        assert wire.frameCodes.isEmpty() && wire.starts == 2 && wire.count == 1;
+        wire.frameCodes.add(0xa00b);
+        refused(camera::frame);
+        assert wire.starts == 2 && wire.count == 1;
+        camera.end();
+
+        wire = new Wire();
+        camera = new NikonCamera(wire);
+        camera.open(false);
+        camera.frame();
+        camera.release(false);
+        wire.frameCodes.addAll(Arrays.asList(0xa00b,0xa00b));
+        refused(camera::frame);
+        assert wire.frameCodes.isEmpty() && wire.starts == 2 && wire.count == 1;
+        camera.end();
+
+        wire = new Wire();
+        camera = new NikonCamera(wire);
+        camera.open(false);
+        camera.frame();
+        camera.release(false);
+        camera.frame();
+        // An old capture must not authorize a restart after preview has resumed.
+        wire.frameCodes.add(0xa00b);
+        refused(camera::frame);
+        assert wire.starts == 1 && wire.count == 1;
+        camera.end();
     }
 
     private static void guardrails() throws IOException {
@@ -222,7 +266,8 @@ public final class NikonCameraTest {
         ImageIO.write(new BufferedImage(64,48,BufferedImage.TYPE_INT_RGB),"jpeg",encoded);
         image = encoded.toByteArray();
         paired();
+        postCaptureRecovery();
         guardrails();
-        System.out.println("Z50II simulated pairing, live view, one shutter, fallback, refusals and disconnect passed");
+        System.out.println("Z50II simulated pairing, live view, post-capture recovery, one shutter, fallback, refusals and disconnect passed");
     }
 }

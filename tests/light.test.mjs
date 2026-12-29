@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import {test,before,after} from 'node:test';
 import {globSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {fileURLToPath} from 'node:url';
+import {interceptAssets,origin,web} from './local-assets.mjs';
 import {join} from 'node:path';
 import puppeteer from 'puppeteer-core';
 
 const executablePath=process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH
   || globSync(join(homedir(),'.cache/puppeteer/chrome/*/chrome-linux64/chrome')).sort().pop();
-const file=new URL('../web/index.html',import.meta.url);
-const photo=fileURLToPath(new URL('assets/photos/p2-1.webp',file));
+const photo=join(web,'assets/photos/p2-1.webp');
 let browser;
 before(async()=>{ browser=await puppeteer.launch({executablePath,args:['--no-sandbox']}); });
 after(async()=>browser?.close());
@@ -33,7 +32,9 @@ async function open(t,width=393,height=852){
       device:()=>JSON.stringify({battery:78,thermal:0,charging:false})
     };
   });
-  await page.goto(file.href);
+  // Use the APK's stable origin for localStorage across reloads.
+  await interceptAssets(page,errors);
+  await page.goto(origin+'/index.html');
   const click=selector=>page.locator(selector).click();
   await click('.quick-tools [data-action=light]');
   const ctl=name=>click('[data-l="'+name+'"]');
@@ -58,7 +59,13 @@ test('Light window restores brightness, supports dim, controls and timed exit',a
   await back();
   await ctl('start');
   assert.deepEqual(await native(),[true,57,false]);
-  await page.waitForFunction(()=>document.querySelector('.lt-output canvas').width>1);
+  // A new canvas is already 300 × 150. Wait for the output renderer to fit it
+  // to this viewport before sampling the first frame.
+  await page.waitForFunction(()=>{
+    const c=document.querySelector('.lt-output canvas');
+    return c.clientWidth>0 && c.width===Math.round(c.clientWidth*devicePixelRatio)
+      && c.height===Math.round(c.clientHeight*devicePixelRatio);
+  });
   const pixel=await page.$eval('.lt-output canvas',c=>Array.from(c.getContext('2d').getImageData(5,5,1,1).data));
   assert.deepEqual(pixel,[255,255,255,255]);
   await page.mouse.click(141,203,{count:2});
@@ -104,7 +111,9 @@ test('Light palette, HEX / HSV, split orientation, canvas paint and manual save 
   assert.match(saved[0].source,/^data:image\/(webp|png);/);
   assert.equal(await page.evaluate(()=>lightRoom.valid(JSON.parse(localStorage['gy:lights']))),true);
   await ctl('undo');await back();
-  await page.reload();await click('[data-action=light]');
+  await page.reload();
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('gy:lights'))),saved);
+  await click('[data-action=light]');
   await ctl('mine');await click('[data-load="1"]');
   assert.equal(await read('.lt-readout b'),'蓝调<纪念>');
   assert.equal(await page.$eval('[data-range=balance]',e=>e.value),'60');

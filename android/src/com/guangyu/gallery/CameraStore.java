@@ -36,8 +36,6 @@ final class CameraStore {
     }
 
     static Uri save(ContentResolver resolver, File photo, boolean recovering) {
-        Uri row = null;
-        boolean published = false;
         try {
             BitmapFactory.Options info = new BitmapFactory.Options();
             info.inJustDecodeBounds = true;
@@ -51,6 +49,25 @@ final class CameraStore {
             String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(info.outMimeType);
             String id = photo.getName().replace(".jpg", "");
             String name = "GY_" + id + "." + (ext == null ? "jpg" : ext);
+            Uri saved = publish(resolver, name, info.outMimeType, recovering, out -> Files.copy(photo.toPath(), out));
+            // Preserve a confirmed original on low storage or other transient errors.
+            if (saved != null) photo.delete();
+            return saved;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    interface WriteImage {
+        void write(OutputStream out) throws IOException;
+    }
+
+    // Only camera recovery may reopen a row. Every user export gets a new row,
+    // so matching a previous filename cannot truncate a photo in the gallery.
+    static Uri publish(ContentResolver resolver, String name, String mime, boolean recovering, WriteImage image) {
+        Uri row = null;
+        boolean published = false;
+        try {
             Uri collection = Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
             if (recovering) {
                 // Match only the UUID of our own interrupted operation, even after publication.
@@ -67,7 +84,7 @@ final class CameraStore {
             ContentValues fields = new ContentValues();
             if (row == null) {
                 fields.put(Media.DISPLAY_NAME, name);
-                fields.put(Media.MIME_TYPE, info.outMimeType);
+                fields.put(Media.MIME_TYPE, mime);
                 fields.put(Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Guangyu");
                 fields.put(Media.IS_PENDING, 1);
                 row = resolver.insert(collection, fields);
@@ -75,7 +92,7 @@ final class CameraStore {
             }
             try (OutputStream out = resolver.openOutputStream(row, "wt")) {
                 if (out == null) return null;
-                Files.copy(photo.toPath(), out);
+                image.write(out);
             }
             fields.clear();
             fields.put(Media.IS_PENDING, 0);
@@ -91,8 +108,6 @@ final class CameraStore {
                     // Android expires abandoned pending rows even if storage has been unmounted.
                 }
             }
-            // Preserve a confirmed, valid original on low storage or any other transient error.
-            if (published) photo.delete();
         }
     }
 }

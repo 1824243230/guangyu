@@ -135,6 +135,8 @@
     const engine = developIO.renderer(), draft = document.createElement('canvas');
     const undo = [], redo = [];
     const exported = new Map();
+    // Device exports do not count as album copies. Track committed batch writes separately.
+    const copied = new Map();
     let values = clone(defaults), last = initial, recipesLocal = loadRecipes();
     let tool = 'black', color = 'balance', band = 0, node = 2, index = 0, size;
     let disposed = false, ready = false, painting, pending, revision = 0, loading = 0;
@@ -601,15 +603,35 @@
       const settings = clone(values);
       const snapshot = JSON.stringify(settings);
       const count = batch.length;
-      let written = 0, message;
+      const copyKey = edge + ':' + snapshot;
+      let written = 0, skipped = 0, failed = 0, firstFailure, message;
+      function summary() {
+        const parts = ['已保存 '+written+' 张'];
+        if (skipped) parts.push('已跳过 '+skipped+' 张已有副本');
+        if (failed) parts.push(failed+' 张失败（'+firstFailure+'）');
+        return parts.join('，');
+      }
       sheet('正在生成 JPEG',`<p id="dv-progress" role="status"></p>${count>1?button('stop','完成当前照片后停止'):''}`);
       try {
         // Finish any preview before reusing the same worker for the full-size pass.
         await painting;
-        for (const photo of batch) {
+        for (const [i,photo] of batch.entries()) {
           if (stopRequested) break;
-          $('#dv-progress').textContent = `正在处理第 ${written+1} 张，共 ${count} 张`;
-          const jpeg = await developIO.jpeg(photo,edge,settings,engine);
+          if (count>1 && copied.get(photo)===copyKey) {
+            skipped++;
+            continue;
+          }
+          $('#dv-progress').textContent = `正在处理第 ${i+1} 张，共 ${count} 张`;
+          let jpeg;
+          try {
+            jpeg = await developIO.jpeg(photo,edge,settings,engine);
+          } catch (error) {
+            // A bad source should not block later photos. Storage errors below stop the batch.
+            if (count===1) throw error;
+            failed++;
+            if (failed===1) firstFailure = '第 '+(i+1)+' 张'+(error.message || '处理失败');
+            continue;
+          }
           if (local) {
             outputAlbum = await library.save(outputAlbum || {
               title:'暗房副本 · '+(source?.title || photo.albumTitle || date).slice(0,30),
@@ -617,6 +639,7 @@
               publish:source?.publish==='blocked'?'blocked':'private'
             },[jpeg]);
             written++;
+            if (count>1) copied.set(photo,copyKey);
           } else {
             $('#dv-progress').textContent = '请在系统中选择保存位置';
             message = await developIO.exportFile(jpeg);
@@ -624,12 +647,15 @@
           // One device export only covers the current photo in a batch.
           if (local || message) exported.set(photo,snapshot);
         }
-        if (local) message = (written<count?'已停止，':'')+'已保存 '+written+' 张至「作品集 → 暗房副本」';
+        if (local) {
+          const stopped = written+skipped+failed<count;
+          message = (stopped?'已停止，':'')+summary()+(!failed && !skipped?'至「作品集 → 暗房副本」':'');
+        }
         dismiss();
         say(message || '已取消导出');
       } catch (error) {
         dismiss();
-        say((written?'已保存 '+written+' 张，':'')+(error.message || '保存失败，请重试'));
+        say((count>1?'已停止，'+summary()+'，':'')+(error.message || '保存失败，请重试'));
       } finally {
         exporting = false;
         if (written) onAlbum(outputAlbum);

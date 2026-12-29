@@ -157,6 +157,59 @@ test('storage and exact duplicates exclude trash, escape text, and support Andro
   assert.equal(await page.evaluate(()=>backup.back()),false);
 });
 
+test('Missing originals in albums and trash are identified without hiding intact data or writing a broken backup', async t => {
+  const page = await setup(t);
+  const intact = await exportArchive(page);
+  await page.evaluate(async () => {
+    backup.back();
+    const albums = await library.load();
+    const [t] = await library.trash();
+    await new Promise((resolve, reject) => {
+      const request = indexedDB.open('guangyu-library');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction('originals', 'readwrite');
+        const originals = tx.objectStore('originals');
+        for (const album of albums) originals.put(new Blob([]), album.photos[0].id);
+        originals.delete(t.album.photos[0].id);
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+      };
+    });
+    GuangyuBackup.chunks = [];
+    backup.open();
+  });
+  await page.waitForSelector('[data-backup=export]:enabled');
+  const summary = await page.$eval('.bk-overview', el => ({
+    total: el.querySelector('strong').textContent,
+    sizes: [...el.querySelectorAll('.bk-sizes b')].map(el=>el.textContent),
+    parts: [...el.querySelectorAll('[data-portion]')].map(el=>Number(el.dataset.portion)),
+    text: el.textContent
+  }));
+  await page.click('[data-backup=export]');
+  await page.waitForSelector('dialog.backup-shell:not([aria-busy])');
+  const message = await page.$eval('.bk-status', el=>el.textContent);
+  assert.notEqual(summary.total,'0 B', JSON.stringify({summary,message}));
+  assert.notEqual(summary.sizes[0],'0 B');
+  assert.notEqual(summary.sizes[1],'0 B');
+  assert.ok(Math.abs(summary.parts.reduce((sum,n)=>sum+n,0)-100)<.001);
+  assert.match(summary.text,/缺失.*3 张/);
+  assert.match(summary.text,/甲 <img src=invalid>/);
+  assert.match(summary.text,/回收站.*p1-1.webp/);
+  assert.equal(await page.$('.bk-content img[src=invalid]'),null);
+  assert.match(message,/原图/);
+  assert.deepEqual(await page.evaluate(()=>GuangyuBackup.chunks),[]);
+  await page.click('[data-backup=duplicates]');
+  await page.waitForSelector('.bk-summary');
+  assert.equal(await page.$('.bk-group'), null);
+  assert.match(await page.$eval('.bk-summary', el=>el.textContent), /跳过.*2 张/);
+  await page.click('[data-backup=back]');
+  // The user can still recover from an earlier complete archive.
+  await select(page,intact);
+  await page.waitForSelector('[data-backup=confirm]');
+});
+
 test('round trip restores original bytes, trash, studio and settings only after confirmation, retaining the device lock', async t => {
   const page = await setup(t);
   const file = await exportArchive(page);
