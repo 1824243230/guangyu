@@ -12,8 +12,8 @@
   const lessons = groups.map(group=>studies.filter(item=>item.group===group));
   const guides = Array.from({length:Math.max(...lessons.map(set=>set.length))},
     (_,i)=>lessons.map(set=>set[i]).filter(Boolean)).flat();
-  const clean = (v = '') => String(v ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;')
-    .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+  const clean = (v = '') => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const uid = type => type + '-' + [...crypto.getRandomValues(new Uint8Array(16))]
     .map(v => v.toString(16).padStart(2,'0')).join('');
   const today = () => {
@@ -21,7 +21,7 @@
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0,10);
   };
   const iso = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
-  const fmt = d => iso(d).replaceAll('-', '.');
+  const fmt = d => iso(d).replace(/-/g, '.');
   const stage = job => stages.includes(job.stage) ? job.stage : stages[0];
   const returned = job => ['已返片','已归档'].includes(stage(job));
   const dueBy = (job, date) => !returned(job) && iso(job.due) && job.due <= date;
@@ -69,7 +69,7 @@
         const db = request.result;
         let tx;
         try {
-          tx = db.transaction('items', put ? 'readwrite' : 'readonly');
+          tx = put ? db.transaction('items', 'readwrite', {durability:'strict'}) : db.transaction('items', 'readonly');
           const store = tx.objectStore('items');
           const read = put ? null : store.getAll(range);
           if (put) {

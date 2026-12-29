@@ -744,3 +744,64 @@ test('Power saving persists, role details include exposure, and demo shows no pr
   await click('.open-album');
   assert.match(await page.$eval('.shoot-info',el=>el.textContent),/ISO 200/);
 });
+
+test('Developer contact stays separate from the photographer, copies the exact ID and returns to Settings', async t => {
+  const {page, click, text, count, back} = await openApp(t,true);
+  const initial = await page.evaluate(()=>[photoCard.name(),localStorage.getItem('gy:card'),localStorage.getItem('gy:profile')]);
+  await page.evaluate(()=>{
+    window.copies = [];
+    Object.defineProperty(navigator,'clipboard',{configurable:true, value:{
+      writeText:async value=>{copies.push(value);}
+    }});
+  });
+  await click('.avatar');
+  await click('.avatar');
+  await click('[data-page=developer]');
+  assert.equal(await text('h1'),'关于开发者');
+  assert.equal(await text('.dev-cover h2'),'雨夜');
+  assert.deepEqual(await page.$eval('#dev-wechat',input=>[input.value,input.readOnly]),['hellworld001',true]);
+  assert.deepEqual(await page.evaluate(()=>copies),[]);
+  await click('[data-action=copy-wechat]');
+  assert.match(await text('#dev-hint'),/已复制/);
+  assert.deepEqual(await page.evaluate(()=>copies),['hellworld001']);
+  await back();
+  assert.equal(await text('h1'),'个人简介与设置');
+  assert.ok(await page.$eval('[data-page=developer]',el=>el.getBoundingClientRect().top < innerHeight));
+  await click('[data-page=developer]');
+  await click('.avatar');
+  await back();
+  assert.equal(await count('.hero'),1);
+  await back(false);
+  assert.deepEqual(await page.evaluate(()=>[photoCard.name(),localStorage.getItem('gy:card'),localStorage.getItem('gy:profile')]),initial);
+  await click('.open-card');
+  assert.equal(await page.$eval('.card-shell',el=>el.innerText.includes('hellworld001')),false);
+});
+
+test('A denied clipboard falls back to selecting the developer ID without claiming manual copy succeeded', async t => {
+  const {page, click, text, back} = await openApp(t);
+  await click('.avatar');
+  await click('[data-page=developer]');
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{
+      writeText:async()=>{throw new Error('denied');}
+    }});
+    document.execCommand = action=>{
+      const field = document.activeElement;
+      window.copyAttempt = [action,field.value.slice(field.selectionStart,field.selectionEnd)];
+      return true;
+    };
+  });
+  await click('[data-action=copy-wechat]');
+  await page.waitForSelector('#dev-hint.copied');
+  assert.deepEqual(await page.evaluate(()=>copyAttempt),['copy','hellworld001']);
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{value:undefined});
+    document.execCommand=()=>false;
+  });
+  await click('[data-action=copy-wechat]');
+  assert.match(await text('#dev-hint'),/长按/);
+  assert.doesNotMatch(await text('#dev-hint'),/已复制/);
+  assert.deepEqual(await page.$eval('#dev-wechat',el=>[el.selectionStart,el.selectionEnd]),[0,'hellworld001'.length]);
+  await back();
+  await back();
+});

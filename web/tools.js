@@ -87,7 +87,7 @@
     if (!crypto.subtle) throw new Error('此设备的 WebView 不支持本机锁，请先更新 WebView');
     const bytes=new TextEncoder();
     const key=await crypto.subtle.importKey('raw',bytes.encode(pin),'PBKDF2',false,['deriveBits']);
-    salt ||= btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+    if (!salt) salt = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
     const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:bytes.encode(salt),iterations:310000},key,256);
     return {salt,hash:btoa(String.fromCharCode(...new Uint8Array(bits)))};
   }

@@ -9,6 +9,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.IOException;
+import java.io.FileInputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -19,8 +20,13 @@ final class LocalAssets extends WebViewClient {
     static final String HOME = "https://" + HOST + "/index.html";
     private final AssetManager assets;
 
-    LocalAssets(AssetManager assets) {
+    private final TransferInbox inbox;
+    private final Wireless wireless;
+
+    LocalAssets(AssetManager assets, TransferInbox inbox, Wireless wireless) {
         this.assets = assets;
+        this.inbox = inbox;
+        this.wireless = wireless;
     }
 
     private static boolean isLocal(Uri url) {
@@ -46,6 +52,19 @@ final class LocalAssets extends WebViewClient {
                 Map<String, String> headers = new HashMap<>();
                 headers.put("Cache-Control", "no-store");
                 headers.put("Content-Security-Policy", "frame-src 'none'; frame-ancestors 'none'; object-src 'none'");
+                if (name.startsWith("_live/") && !request.isForMainFrame()) {
+                    byte[] bytes = wireless.frame(name);
+                    if (bytes == null) throw new IOException();
+                    headers.put("X-Content-Type-Options", "nosniff");
+                    return new WebResourceResponse("image/jpeg", null, 200, "OK", headers,
+                            new java.io.ByteArrayInputStream(bytes));
+                }
+                if (name.startsWith("_inbox/") && !request.isForMainFrame()) {
+                    TransferInbox.Entry item = inbox.get(name.substring("_inbox/".length()));
+                    headers.put("X-Content-Type-Options", "nosniff");
+                    headers.put("Content-Length", Long.toString(item.file.length()));
+                    return new WebResourceResponse(item.type, null, 200, "OK", headers, new FileInputStream(item.file));
+                }
                 return new WebResourceResponse(mimeType(name), null, 200, "OK", headers, assets.open(name));
             } catch (IOException ignored) {
                 // A missing packaged resource must never fall back to a network request.

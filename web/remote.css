@@ -1,0 +1,66 @@
+.lan .camera-choice {display:flex;flex-flow:row;align-items:center;gap:12px;white-space:nowrap}
+.lan .camera-choice select {flex:1;font-size:16px;font-weight:650}
+.lan .remote-tools,.lan .remote-title,.lan .remote-options,.remote-hud {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.lan .remote-tools>* {flex:1}
+.lan .remote-title i,.remote-wait i {color:var(--blue);background:var(--paper);display:grid;place-items:center;width:42px;height:42px;border-radius:14px}
+.lan .remote-title small {font-size:12px;padding:2px 7px;background:var(--paper);border-radius:8px;color:var(--blue)}
+.lan .remote-steps {display:grid;gap:13px;padding:0;margin:0 0 10px;counter-reset:remote;list-style:none}
+.lan .remote-steps li {display:flex;align-items:baseline;gap:10px;font-size:14px;line-height:1.75}
+.lan .remote-steps li::before {counter-increment:remote;content:counter(remote);text-align:center;color:var(--blue);background:var(--cloud);border-radius:50%;font-size:13px;flex:0 0 24px;font-weight:bold}
+.lan .remote-steps+.primary {margin-top:auto}
+.lan .remote-check {flex-flow:row;align-items:center;padding-block:5px;gap:9px;cursor:pointer;font-weight:500}
+.remote-wait {padding:20px;margin:auto;width:min(390px,100%);display:grid;text-align:center;gap:16px;justify-items:center}
+.remote-wait i {width:80px;height:80px;background:var(--cloud);border-radius:26px}
+.remote-code {color:var(--blue);font:700 38px/1.3 monospace;letter-spacing:.18em}
+.lan.is-monitor {width:min(1180px,100vw);border-radius:18px;background:#0c111c;color:white}
+.lan.is-monitor header,.lan.is-monitor .lan-tabs {display:none}
+.lan.is-monitor .lan-body {padding:0}
+.remote-monitor {display:grid;grid-template-columns:minmax(0,1fr) 216px}
+.remote-finder {background:#030508;position:relative;display:grid;place-items:center;min-height:min(89vh,430px);touch-action:manipulation}
+.remote-image {position:relative;display:grid;place-items:center;width:100%;max-height:89vh}
+.remote-image img {position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.remote-grid {pointer-events:none;position:absolute;inset:0;opacity:.62;
+  background:linear-gradient(to right,transparent calc(100% - 1px),#fff 0) 0 0/33.33333% 100%,
+  linear-gradient(to bottom,transparent calc(100% - 1px),#fff 0) 0 0/100% 33.33333%}
+.remote-hud {position:absolute;top:15px;left:15px;right:15px;font-size:13px;color:#fff;text-shadow:0 2px 5px #0b1024}
+.remote-hud b,.remote-hud span {padding:6px 10px;border-radius:8px;background:#0d172bad}
+.remote-hud span {margin-left:auto}
+#remote-count {font-size:65px;color:#fff;text-shadow:0 3px 22px #000;position:absolute}
+.remote-controls {display:grid;gap:14px;align-content:center;justify-items:stretch;padding:18px}
+.remote-options {justify-content:space-between}
+.remote-options button {display:flex;align-items:center;gap:4px;font-size:14px;padding:8px 2px}
+.remote-options button[aria-pressed=true]{color:#87cbff}
+.lan .remote-options select {border:1px solid #38415d;color:white;color-scheme:dark;background:#1c253a;min-height:38px;font-size:14px}
+.lan .remote-shutter {display:grid;place-items:center;border-radius:100%;border:3px solid white;width:80px;height:80px;justify-self:center;margin:6px 0;box-shadow:0 0 20px #488edf36}
+.remote-shutter i {width:calc(100% - 8px);height:calc(100% - 8px);border-radius:50%;background:white;transition:transform 120ms}
+.remote-shutter:active i {transform:scale(.88)}
+.remote-shutter[aria-label="取消倒计时"] i {width:29px;height:29px;border-radius:5px;background:#ff6960}
+.remote-shutter:disabled {opacity:.36}
+#remote-status {font-size:13px;color:#bbc9e2;min-height:42px;line-height:1.55}
+.remote-controls .soft {color:#fff;background:#27334e}
+@media(max-width:700px) {
+  .lan-tabs svg {display:none}
+  .lan-tabs button {font-size:12px}
+  .lan .remote-setup {gap:21px}
+  .lan .remote-steps {gap:9px}
+  .lan .remote-steps li {font-size:13px}
+}
+@media(max-width:700px) and (orientation:portrait){
+  .lan.is-monitor {margin:auto;border-radius:16px}
+  .remote-monitor {grid-template-columns:100%}
+  .remote-finder {min-height:52vw}
+  .remote-controls {grid-template-columns:1fr 1fr;gap:9px}
+  .remote-controls .remote-options,.remote-controls #remote-status {grid-column:1/-1}
+  .remote-controls .remote-shutter {grid-row:2/4;grid-column:1}
+  .remote-controls .remote-check {grid-column:2}
+  .remote-controls .soft {grid-column:1/-1}
+}
+@media(max-height:500px) and (orientation:landscape) {
+  .lan.is-monitor {height:100%;max-height:100%;border-radius:0}
+  .remote-monitor {grid-template-columns:minmax(0,1fr) 198px}
+  .remote-finder {height:100vh;min-height:0}
+  .remote-image,.remote-image img {max-height:100vh}
+  .remote-controls {padding:10px;gap:3px}
+  .lan .remote-shutter {width:60px;height:60px}
+  #remote-status {font-size:11px}
+}

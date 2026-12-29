@@ -29,7 +29,7 @@
     });
     try {
       return await new Promise((resolve, reject) => {
-        const tx = db.transaction(stores, mode);
+        const tx = db.transaction(stores, mode, mode==='readwrite' ? {durability:'strict'} : undefined);
         let result;
         tx.onabort = () => reject(tx.error);
         tx.oncomplete = () => {
@@ -203,6 +203,8 @@
       check(/^gy:[\w:-]+$/.test(key) && key !== guard && string(raw));
       const value = parseJSON(raw);
       switch (key) {
+        case 'gy:cameraModel': check(['nikon','sony'].includes(value)); break;
+        case 'gy:recipes': check(window.develop.validRecipes(value)); break;
         case 'gy:profile':
           check(object(value) && string(value.name) && string(value.intro) && typeof value.samples === 'boolean');
           break;
@@ -456,7 +458,7 @@
       <div class="bk-sizes">${labels.map((label,i)=>`<div><i></i>${label}<b>${size(bytes[i])}</b></div>`).join('')}</div>
     </div>`;
   }
-  const esc = s => String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   let session = null;
   // The marker lives outside gy:* so it is never part of a backup or imported settings.
   const recovery = (async () => {

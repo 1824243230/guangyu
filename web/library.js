@@ -38,8 +38,11 @@
   async function run(store, key, update) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const tx = db.transaction(update ? ['albums', 'originals', 'trash'] : store,
-        update ? 'readwrite' : 'readonly');
+      // A save can be followed immediately by a process exit or deletion of
+      // a wireless inbox file. Request durable storage before acknowledging it.
+      const tx = update
+        ? db.transaction(['albums', 'originals', 'trash'], 'readwrite', {durability:'strict'})
+        : db.transaction(store, 'readonly');
       const records = tx.objectStore(store);
       const request = !update && key === undefined ? records.getAll() : records.get(key);
       let result;
@@ -71,7 +74,7 @@
   }
 
   function display(album) {
-    album.publish ||= 'private';
+    if (!album.publish) album.publish = 'private';
     for (const photo of album.photos) {
       if (!thumbnails.has(photo.id)) thumbnails.set(photo.id, URL.createObjectURL(photo.thumb));
       photo.thumb = thumbnails.get(photo.id);
@@ -116,7 +119,7 @@
     return blob;
   }
 
-  async function save(info, selected = [], progress) {
+  async function save(info, selected = [], progress, receivedHash) {
     const { id, title, category, date, tags } = info;
     const files = Array.from(selected);
     if (!id && !files.length) throw new Error('请至少选择一张照片');
@@ -130,6 +133,13 @@
     const key = id || uniqueId('album');
     const album = await run('albums', key, (current, albums, originals) => {
       if (id && !current) throw new LibraryError('相册不存在');
+      if (receivedHash) {
+        if (added.length !== 1 || !/^[a-f0-9]{64}$/.test(receivedHash) ||
+            info.publish !== 'private' || (id && (current.publish || 'private') !== 'private')) {
+          throw new LibraryError('接收相册已更改，请重新选择私密相册');
+        }
+        added[0].receivedHash = receivedHash;
+      }
       const record = { id: key, title, category, date, tags, photos: [...(current?.photos || []), ...added] };
       for (const field of ['ip','role','coser','place','style','gear','lens','exposure','scene','notes']) {
         record[field] = info[field] ?? current?.[field] ?? '';

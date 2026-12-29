@@ -155,8 +155,9 @@
       }
       if (currentURL) URL.revokeObjectURL(currentURL);
       currentURL = url;
-      if (slide.naturalWidth) $('.show-stage').replaceChildren(slide);
-      else $('.show-stage').textContent = '暂时无法显示这张照片';
+      const stage = $('.show-stage');
+      stage.textContent = slide.naturalWidth ? '' : '暂时无法显示这张照片';
+      if (slide.naturalWidth) stage.append(slide);
       $('.show-label h2').textContent = photo.title || '';
       $('.show-label p').textContent = photo.caption || '';
       $('.show-count').textContent = `${index + 1} / ${list.length}`;

@@ -154,6 +154,15 @@ h2 { font-size: clamp(21px,1.75vw,32px); font-weight: 750; line-height: 1.4; }
   border-radius: var(--radius); background-color: var(--surface);
 }
 .cover img, .open-photo img, .category img { width: 100%; height: 100%; position: absolute; inset: 0; transition: transform .38s; }
+/* Absolutely positioned photos need a sizing box on older Android WebViews. */
+@supports not (aspect-ratio: 4 / 3) {
+  .cover, .open-photo { padding-top: 75%; }
+  .cover img, .open-photo img { top: 0; left: 0; }
+  .layout-gallery .open-photo, .layout-masonry .open-photo { padding-top: 0; }
+  @media (max-width: 530px) {
+    .detail .open-photo { padding-top: 0; }
+  }
+}
 .count {
   padding: 3px 9px; gap: 5px; border-radius: 20px; position: absolute; right: 11px; bottom: 11px;
   color: white; background: #12192c88; font: 600 13px/18px Arial,sans-serif;

@@ -118,6 +118,12 @@
   transition: color 160ms, background 160ms, transform 160ms;
 }
 .viewer-button svg { display: block; width: 23px; height: 23px; }
+.viewer-button.viewer-edit {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; width: auto;
+  border-radius: 23px; padding: 0 15px; font-size: 14px; font-weight: 600;
+}
+.viewer-edit svg { width: 19px; height: 19px; }
+.viewer-details { margin-right: auto; }
 .viewer-button:focus-visible { outline: 3px solid #74a5ff; outline-offset: 2px; }
 .viewer-enlarged { background: #367eff; }
 .viewer-heart[aria-pressed="true"] { color: #ff749e; }

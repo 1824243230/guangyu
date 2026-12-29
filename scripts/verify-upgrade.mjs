@@ -18,7 +18,9 @@ function inspect(file) {
   const run = (tool, ...args) => execFileSync(join(build,tool),[...args, file], {env,encoding:'utf8'});
   const cert = run('apksigner','verify','--print-certs').match(/certificate SHA-256 digest: (\w+)/)[1];
   const [,id,version] = run('aapt2','dump','badging').match(/package: name='([^']+)' versionCode='(\d+)'/);
-  assert.doesNotMatch(run('aapt2','dump','permissions'), /uses-permission/);
+  assert.deepEqual([...run('aapt2','dump','permissions').matchAll(/uses-permission[^']*'([^']+)'/g)].map(m=>m[1]).sort(),
+    Number(version) >= 15 ? ['android.permission.ACCESS_NETWORK_STATE','android.permission.INTERNET'] :
+      Number(version) >= 14 ? ['android.permission.INTERNET'] : []);
   return {cert,id,version:Number(version)};
 }
 const a = inspect(previous), b = inspect(latest);

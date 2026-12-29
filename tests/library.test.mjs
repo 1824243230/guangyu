@@ -32,9 +32,16 @@ test('Offline album persistence, thumbnails, edits, rollback and cleanup', async
   const { album, progress } = await page.evaluate(async details => {
     const progress = [];
     const files = [...document.querySelector('input').files];
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this,args);
+      if (tx.mode === 'readwrite') window.writeDurability = tx.durability;
+      return tx;
+    };
     const album = await library.save(details, files, (n, total) => progress.push([n, total]));
     return { album, progress };
   }, fields);
+  assert.equal(await page.evaluate(()=>window.writeDurability),'strict');
   assert.deepEqual(progress, [[1, 1]]);
   const [first] = album.photos;
   assert.match(album.id, /^[a-zA-Z0-9-]+$/);

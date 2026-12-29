@@ -107,6 +107,10 @@ async function examine({page,click,back,wait,shot}) {
 try {
   const phone=await device(393,852);
   const {page,click,fill,back,wait}=phone;
+  await click('[data-action=remote]');
+  await wait('#camera-model');
+  await page.select('#camera-model','nikon');
+  await back();
   await click('[data-action=theme]');
   await click('[data-scene-choice=snow]');
   await click('.open-card');
@@ -123,6 +127,16 @@ try {
   await page.select('[name=publish]','public');
   await click('#submit');
   await wait('[data-action=manage]');
+  await click('.open-photo');
+  await click('.viewer-edit');
+  await click('[data-do=suggest]');
+  await click('[data-do=recipe]');
+  await fill('#dv-name','灯光人像');
+  await click('[data-do=store]');
+  const recipes=await page.evaluate(()=>localStorage['gy:recipes']);
+  assert.equal(JSON.parse(recipes)[0].values.glow,55);
+  await back();
+  await back();
   await click('[data-action=manage]');
   await click('[data-action=batch]');
   await click('[data-action=select-all]');
@@ -177,8 +191,10 @@ try {
   assert.equal(check.caption,'四月的光，停在伞沿');
   assert.equal(check.name,'晴野');
   assert.equal(check.scene,'snow');
+  assert.equal(await tablet.page.evaluate(()=>JSON.parse(localStorage['gy:cameraModel'])),'nikon');
+  assert.equal(await tablet.page.evaluate(()=>localStorage['gy:recipes']),recipes);
   assert.deepEqual(errors,[]);
-  console.log('Restored across two independent browser stores, verified original bytes, presentation, studio, card and theme.');
+  console.log('Restored across two independent browser stores, verified original bytes, presentation, studio, card, editing presets and theme.');
 } finally {
   await browser.close();
   await rm(tmp,{recursive:true,force:true});

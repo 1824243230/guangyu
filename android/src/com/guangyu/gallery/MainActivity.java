@@ -38,9 +38,18 @@ public final class MainActivity extends Activity {
     private WebView gallery;
     private CardExport cardExport;
     private BackupExport backupExport;
+    private BackupExport jpegExport;
+    private Wireless wireless;
     private ValueCallback<Uri[]> imagePicker;
     private Uri cameraUri;
     private boolean savingPhoto;
+    private boolean pairingPhoto;
+    private File previousScan;
+
+    void clearScan() {
+        if (previousScan != null) CaptureDraft.discard(previousScan);
+        previousScan = null;
+    }
 
     @Override
     @SuppressLint("SetJavaScriptEnabled")
@@ -74,6 +83,7 @@ public final class MainActivity extends Activity {
             String saved = state == null ? null : state.getString(CAMERA_URI);
             Uri active = saved == null ? null : Uri.parse(saved);
             cameraUri = active;
+            pairingPhoto = state != null && state.getBoolean("pairingPhoto");
             Context app = getApplicationContext();
             CameraStore.IO.execute(() -> CameraStore.recover(app, active));
         }
@@ -81,14 +91,21 @@ public final class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        // The local origin and private inbox are served by LocalAssets, never by a network.
+        settings.setBlockNetworkLoads(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setDefaultTextEncodingName("UTF-8");
-        gallery.setWebViewClient(new LocalAssets(getAssets()));
+        TransferInbox inbox = new TransferInbox(new File(getNoBackupFilesDir(), "wireless"));
+        wireless = new Wireless(this, gallery, inbox);
+        gallery.setWebViewClient(new LocalAssets(getAssets(), inbox, wireless));
+        gallery.addJavascriptInterface(wireless, "GuangyuWireless");
         cardExport = new CardExport(this, gallery, state);
         gallery.addJavascriptInterface(cardExport, "GuangyuCard");
         gallery.addJavascriptInterface(new DisplayMode(this), "GuangyuDisplay");
-        backupExport = new BackupExport(this, gallery);
+        backupExport = new BackupExport(this, gallery, BackupExport.Kind.BACKUP);
         gallery.addJavascriptInterface(backupExport, "GuangyuBackup");
+        jpegExport = new BackupExport(this, gallery, BackupExport.Kind.JPEG);
+        gallery.addJavascriptInterface(jpegExport, "GuangyuJpeg");
         gallery.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
@@ -99,6 +116,9 @@ public final class MainActivity extends Activity {
                 }
                 imagePicker = result;
                 if (hasCamera && params.isCaptureEnabled()) {
+                    clearScan();
+                    // The pairing form requests JPEG only. Regular camera imports use image/*.
+                    pairingPhoto = java.util.Arrays.asList(params.getAcceptTypes()).contains("image/jpeg");
                     launchCamera();
                     return true;
                 }
@@ -143,6 +163,7 @@ public final class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         cardExport.saveState(state);
+        state.putBoolean("pairingPhoto", pairingPhoto);
         if (cameraUri != null) state.putString(CAMERA_URI, cameraUri.toString());
     }
 
@@ -158,6 +179,12 @@ public final class MainActivity extends Activity {
         if (!confirmed) {
             CaptureDraft.discard(photo);
             finishPicker(null);
+            return;
+        }
+        if (pairingPhoto) {
+            // Keep the pending marker so recovery never publishes a pairing image to MediaStore.
+            previousScan = photo;
+            finishPicker(new Uri[]{uri});
             return;
         }
         CaptureDraft.confirm(photo);
@@ -209,8 +236,12 @@ public final class MainActivity extends Activity {
             cardExport.onResult(result, data);
             return;
         }
-        if (code == BackupExport.REQUEST) {
+        if (code == BackupExport.Kind.BACKUP.request) {
             backupExport.onResult(result, data);
+            return;
+        }
+        if (code == BackupExport.Kind.JPEG.request) {
+            jpegExport.onResult(result, data);
             return;
         }
         if (code == TAKE_PHOTO) {
@@ -258,12 +289,29 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        wireless.foreground(true);
+    }
+
+    @Override
+    protected void onStop() {
+        wireless.foreground(false);
+        super.onStop();
+    }
+
+    @Override
     protected void onDestroy() {
+        wireless.destroy();
+        clearScan();
         finishPicker(null);
+        gallery.removeJavascriptInterface("GuangyuWireless");
         gallery.removeJavascriptInterface("GuangyuCard");
         gallery.removeJavascriptInterface("GuangyuDisplay");
         gallery.removeJavascriptInterface("GuangyuBackup");
+        gallery.removeJavascriptInterface("GuangyuJpeg");
         backupExport.destroy();
+        jpegExport.destroy();
         FrameLayout parent = (FrameLayout) gallery.getParent();
         if (parent != null) parent.removeView(gallery);
         gallery.destroy();

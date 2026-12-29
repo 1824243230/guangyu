@@ -2,6 +2,7 @@ package com.guangyu.gallery;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
@@ -16,126 +17,185 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Stream to the user's chosen document. Acknowledge each chunk before requesting the next. */
+/** One picker and one serial output stream per bridge, with a fixed type and callback. */
 public final class BackupExport {
-    static final int REQUEST = 4;
+    enum Kind {
+        BACKUP(4, "application/octet-stream", ".gybk", "备份", "backup", 9007199254740991L),
+        JPEG(6, "image/jpeg", ".jpg", "照片", "develop", JpegDraft.LIMIT);
+
+        final int request;
+        final String mime, extension, label, callback;
+        final long limit;
+
+        Kind(int request, String mime, String extension, String label, String callback, long limit) {
+            this.request = request;
+            this.mime = mime;
+            this.extension = extension;
+            this.label = label;
+            this.callback = callback;
+            this.limit = limit;
+        }
+    }
+
+    private enum State { IDLE, PICKING, WRITING, READY, DESTROYED }
+
     private final Activity host;
     private final WebView view;
+    private final Kind kind;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
-    private boolean picking;
-    private boolean busy;
-    // The stream and counter are touched only by the single I/O worker.
+    private State state = State.IDLE;
+    private int generation;
+    // Only the serial I/O worker touches the destination, streams and byte count.
+    private Uri destination;
     private OutputStream out;
+    private JpegDraft jpeg;
     private long remaining;
 
-    BackupExport(Activity host, WebView view) {
+    BackupExport(Activity host, WebView view, Kind kind) {
         this.host = host;
         this.view = view;
+        this.kind = kind;
     }
 
     private boolean trusted() {
-        return !host.isDestroyed() && !host.isFinishing() && LocalAssets.HOME.equals(view.getUrl());
+        return state != State.DESTROYED && !host.isDestroyed() && !host.isFinishing()
+                && LocalAssets.HOME.equals(view.getUrl());
     }
 
     @JavascriptInterface
     public void begin(long bytes) {
         host.runOnUiThread(() -> {
-            if (!trusted() || picking || busy) return;
-            if (bytes <= 16 || bytes > 9007199254740991L) {
-                reply("error");
+            if (!trusted() || state != State.IDLE) return;
+            generation++;
+            if (bytes <= 16 || bytes > kind.limit) {
+                reply(generation, "error");
                 return;
             }
-            picking = true;
+            state = State.PICKING;
             io.execute(() -> remaining = bytes);
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+            String prefix = kind == Kind.JPEG ? "光屿-调色-" : "光屿-";
             Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream")
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType(kind.mime)
                     .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-                    .putExtra(Intent.EXTRA_TITLE, "光屿-" + stamp + ".gybk");
+                    .putExtra(Intent.EXTRA_TITLE, prefix + stamp + kind.extension);
             try {
-                host.startActivityForResult(create, REQUEST);
+                host.startActivityForResult(create, kind.request);
             } catch (RuntimeException unavailable) {
-                picking = false;
-                reply("error");
+                reply(generation, "error");
             }
         });
     }
 
     void onResult(int code, Intent result) {
-        if (!picking) {
+        if (state != State.PICKING) {
             if (code == Activity.RESULT_OK) {
-                Toast.makeText(host, "应用已重新打开，请重新导出备份", Toast.LENGTH_LONG).show();
+                Toast.makeText(host, "应用已重新打开，请重新导出" + kind.label, Toast.LENGTH_LONG).show();
             }
             return;
         }
-        picking = false;
-        if (code == Activity.RESULT_CANCELED) { reply("cancelled"); return; }
+        int session = generation;
+        if (code == Activity.RESULT_CANCELED) { reply(session, "cancelled"); return; }
         Uri target = result == null ? null : result.getData();
-        if (code != Activity.RESULT_OK || target == null || !"content".equals(target.getScheme())
+        if (!trusted() || code != Activity.RESULT_OK || target == null || !"content".equals(target.getScheme())
                 || target.getAuthority() == null || target.getAuthority().isEmpty()) {
-            reply("error");
+            reply(session, "error");
             return;
         }
-        busy = true;
+        state = State.WRITING;
         io.execute(() -> {
             try {
-                out = host.getContentResolver().openOutputStream(target, "wt");
-                if (out == null) throw new IOException();
-                reply("ready");
+                destination = target;
+                if (kind == Kind.JPEG) jpeg = new JpegDraft(host.getCacheDir(), remaining);
+                else openOutput();
+                reply(session, "ready");
             } catch (IOException | RuntimeException error) {
-                reply("error");
+                closeStreams();
+                reply(session, "error");
             }
         });
+    }
+
+    private void openOutput() throws IOException {
+        out = host.getContentResolver().openOutputStream(destination, "wt");
+        if (out == null) throw new IOException();
+    }
+
+    private void publishJpeg() throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFileDescriptor(jpeg.check(), null, bounds);
+        if (!kind.mime.equals(bounds.outMimeType) || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw new IOException();
+        }
+        openOutput();
+        jpeg.copyTo(out);
     }
 
     @JavascriptInterface
     public void write(String chunk) {
         host.runOnUiThread(() -> {
-            if (!trusted() || !busy || picking) return;
+            if (!trusted() || state != State.READY) return;
+            state = State.WRITING;
+            int session = generation;
             io.execute(() -> {
                 try {
-                    if (out == null || chunk == null || chunk.length() > 262144) throw new IOException();
+                    if (chunk == null || chunk.length() > 262144) throw new IOException();
                     byte[] bytes = Base64.getDecoder().decode(chunk);
                     if (bytes.length == 0 || bytes.length > remaining) throw new IOException();
-                    out.write(bytes);
+                    if (kind == Kind.JPEG) jpeg.write(bytes);
+                    else out.write(bytes);
                     remaining -= bytes.length;
                     if (remaining == 0) {
+                        if (kind == Kind.JPEG) publishJpeg();
                         out.close();
                         out = null;
-                        reply("saved");
-                    } else reply("next");
+                        closeStreams();
+                        reply(session, "saved");
+                    } else reply(session, "next");
                 } catch (IOException | RuntimeException error) {
-                    closeStream();
-                    reply("error");
+                    closeStreams();
+                    reply(session, "error");
                 }
             });
         });
     }
 
-    private void reply(String status) {
+    private void reply(int session, String status) {
         host.runOnUiThread(() -> {
-            busy = "ready".equals(status) || "next".equals(status);
-            if (trusted()) view.evaluateJavascript("window.backup.nativeResult('" + status + "')", null);
+            if (session != generation) return;
+            boolean more = "ready".equals(status) || "next".equals(status);
+            state = more ? State.READY : State.IDLE;
+            if (trusted()) {
+                view.evaluateJavascript("window." + kind.callback + ".nativeResult('" + status + "')", null);
+            } else if (more) cancel();
         });
     }
 
-    private void closeStream() {
-        if (out == null) return;
-        try { out.close(); } catch (IOException | RuntimeException ignored) { }
+    private void closeStreams() {
+        if (out != null) try { out.close(); } catch (IOException | RuntimeException ignored) { }
+        if (jpeg != null) try { jpeg.close(); } catch (IOException ignored) { }
+        jpeg = null;
         out = null;
+        destination = null;
+    }
+
+    private void cancel() {
+        generation++;
+        state = State.IDLE;
+        io.execute(this::closeStreams);
     }
 
     @JavascriptInterface
     public void abort() {
         host.runOnUiThread(() -> {
-            if (!trusted() || !busy) return;
-            busy = false;
-            io.execute(this::closeStream);
+            if (trusted() && (state == State.READY || state == State.WRITING)) cancel();
         });
     }
 
     void destroy() {
-        io.execute(this::closeStream);
+        cancel();
+        state = State.DESTROYED;
         io.shutdown();
     }
 }

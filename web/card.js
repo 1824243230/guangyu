@@ -278,14 +278,15 @@
         $('[data-card=add-channel]').hidden = ids.length === 4;
         $('[data-card=remove-channel]').hidden = active < 1;
       }
-      target.replaceChildren(...ids.map(i => {
+      target.textContent = '';
+      for (const i of ids) {
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.channel = String(i);
         button.setAttribute('aria-pressed', String(active === i));
         button.textContent = labelOf(i);
-        return button;
-      }));
+        target.append(button);
+      }
       const chosen = target.querySelector('[aria-pressed=true]');
       if (chosen) target.scrollLeft = chosen.offsetLeft - 3;
     }

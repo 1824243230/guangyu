@@ -4,6 +4,7 @@
   const $ = selector => document.querySelector(selector);
   const main = $('#main');
   const sheet = $('#sheet');
+  const version = '1.6.1';
   const nav = [
     ['home', '首页', 'home'], ['albums', '作品集', 'album'], ['categories', '分类', 'grid'],
     ['likes', '收藏', 'heart'], ['studio', '工作台', 'studio']
@@ -121,10 +122,10 @@
     return items.flatMap(a => a.photos.map(p => ({ ...p, albumTitle: a.title, albumId: a.id })));
   }
   function esc(str = '') {
-    return String(str).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+    return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-  function dateText(d) { return d.replaceAll('-', '.'); }
+  function dateText(d) { return d.replace(/-/g, '.'); }
   function today() {
     const d = new Date();
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -137,6 +138,10 @@
     toastTimer = setTimeout(() => box.classList.remove('show'), 2400);
   }
   function navigate(name, options = {}, root = false) {
+    if (name === 'about') {
+      if (page.name === 'about') return;
+      if (page.name === 'developer' && historyStack[historyStack.length-1]?.name === 'about') return back();
+    }
     $('#toast').classList.remove('show');
     if (root) historyStack = name === 'home' ? [] : [{ name:'home' }];
     else historyStack.push({ ...page, y: window.scrollY });
@@ -148,7 +153,8 @@
   function back() {
     if (pending) return true;
     if (locked) return false;
-    if (window.backup?.back() || window.studio?.back() || window.showcase?.back()) return true;
+    if (window.develop?.back()) return true;
+    if (window.wireless?.back() || window.backup?.back() || window.studio?.back() || window.showcase?.back()) return true;
     if (photoCard.back()) return true;
     if (window.viewer?.back()) return true;
     if (sheet.open) { closeSheet(); return true; }
@@ -515,7 +521,7 @@
     const info = photoCard.info?.();
     const quick = [
       ['exhibit','screen','展示模式'],['curate','shine','代表作品'],
-      ['ideas','camera','动作灵感'],['jobs','studio','拍摄记录']
+      ['ideas','camera','动作灵感'],['jobs','studio','拍摄记录'],['wireless','wifi','无线传图'],['remote','focus','遥控拍摄']
     ].map(([key,svg,label])=>`<button data-action="${key}"><i>${icon(svg,22)}</i>${label}</button>`).join('');
     return hero() + `<div class="wrap home">
       <div class="quick-tools">${quick}</div>
@@ -593,12 +599,15 @@
     const edit = `<button class="soft" data-action="manage">${page.manage ? '完成' : '管理'}</button>`;
     const tools = page.selection ? `<div class="manage">
       <button data-action="batch">取消</button><button data-action="select-all">${page.selection.size===a.photos.length?'取消全选':'全选'}</button>
+      <button data-action="batch-edit" ${page.selection.size?'':'disabled'}>${icon('palette',17)}批量修图</button>
+      <button data-action="wireless" ${page.selection.size?'':'disabled'}>${icon('wifi',17)}同步所选</button>
       ${page.canPick?'<button data-action="batch-pick">加入代表作</button>':''}
       <button data-action="batch-delete" class="danger" ${page.selection.size?'':'disabled'}>删除所选（${page.selection.size}）</button></div>` :
       page.manage ? `<div class="manage">
       ${a.example ? '' : `<button data-action="edit">${icon('edit',17)}编辑相册</button>
       <button data-action="append">${icon('add',17)}添加照片</button>
       <button data-action="batch">${icon('check',17)}多选</button>
+      <button data-action="wireless">${icon('wifi',17)}无线传图</button>
       <button data-action="reorder">${icon('sort',17)}排序</button>`}
       <button data-action="delete" class="danger">${icon('trash',17)}删除相册</button></div>` : '';
     const tags = a.tags.map(tag => `<button data-tag="${esc(tag)}"># ${esc(tag)}</button>`).join('');
@@ -626,6 +635,52 @@
       <input type="search" id="query" placeholder="搜索作品、IP、角色、Coser 或标签" value="${esc(page.query)}" autocomplete="off">
       </label></div><div id="results">${results(items)}</div>`;
   }
+  function developer() {
+    return titleBar('关于开发者', '', `<span class="dev-version">光屿 · ${version}</span>`, true) +
+      `<article class="dev-profile">
+        <div class="dev-cover">
+          <div><p>光屿开发者</p><h2>雨夜${icon('shine',25)}</h2></div>
+        </div>
+        <div class="dev-body">
+          <div class="dev-letter">
+            <h3>写给摄影师和 Coser</h3>
+            <p>你好，我是雨夜。</p>
+            <p>我想让你们拍完就能坐到一起，看大图、挑表情、试色调。即使会场没有信号，也能用光屿选出彼此都喜欢的那一张。</p>
+          </div>
+          <div class="dev-contact">
+            <h3>${icon('chat',21)}联系开发者</h3>
+            <p>有建议或遇到问题，欢迎加我微信聊聊。</p>
+            <div class="dev-id">
+              <label>微信号<input id="dev-wechat" readonly value="hellworld001" spellcheck="false" dir="ltr"></label>
+              <button class="primary" data-action="copy-wechat" aria-label="复制微信号">${icon('copy',17)}复制</button>
+            </div>
+            <small id="dev-hint" role="status">复制后，在微信「添加朋友」中搜索。</small>
+          </div>
+        </div>
+      </article>`;
+  }
+  async function copyWechat() {
+    const field = $('#dev-wechat');
+    const hint = $('#dev-hint');
+    if (!field || !hint) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(field.value);
+        copied = true;
+      }
+    } catch { /* Some WebViews only support copying a visible text selection. */ }
+    if (!field.isConnected) return;
+    if (!copied) {
+      field.focus({preventScroll:true});
+      field.select();
+      field.setSelectionRange(0,field.value.length);
+      try { copied = document.execCommand('copy'); } catch { /* Keep the text selected. */ }
+      if (copied) field.blur();
+    }
+    hint.textContent = copied ? '微信号已复制，打开微信「添加朋友」即可搜索。' : '自动复制不可用，请长按微信号手动复制。';
+    hint.classList.toggle('copied', copied);
+  }
   function about() {
     const samples = sampleAlbums();
     const remaining = photos(samples).length;
@@ -648,6 +703,7 @@
           <span>动效省电模式<small>降低动画帧率和渲染分辨率</small></span><i></i></button>
       </section>
       <section class="settings">
+        <button data-action="wireless"><span>相机与无线传图<small>尼康 Z50II · 索尼 A7M5 · 手机和平板同步</small></span>${icon('wifi',22)}</button>
         <button data-action="backup"><span>备份与迁移<small>离线导出、恢复、空间占用与重复照片</small></span>${icon('download',22)}</button>
         <button data-action="trash"><span>回收站<small>找回删除的本地照片和相册</small></span>${icon('history',22)}</button>
         <button data-action="guard"><span>应用锁<small>${guard?'已开启，验证后可关闭':'设置本机启动 PIN，保护作品和拍摄记录'}</small></span>${icon('lock',21)}</button>
@@ -661,9 +717,12 @@
         ${removed ? `<button data-action="restore-samples">
           <span>恢复已删除的示例<small>共 ${removed} 张照片，恢复后显示示例相册</small></span>${icon('right',21)}</button>` : ''}
       </section>
+      <button class="dev-link" data-page="developer">
+        <span>关于开发者<small>雨夜 · 联系与反馈</small></span>${icon('right',22)}
+      </button>
       <div class="notice"><h3>关于光屿</h3>
-        <p>导入的照片、相册和收藏仅存在本机。删除相册不会删除系统相册中的原件。卸载应用或清除应用数据会移除本地副本，请保留原片。</p>
-        <p>光屿 · 1.4.9</p></div></div>`;
+        <p>相册默认保存在本机。无线传图仅在手动开启后使用局域网。删除相册不会删除系统原件。卸载应用或清除应用数据会移除本地副本，请保留原片。</p>
+        <p>光屿 · ${version}</p></div></div>`;
   }
   function render() {
     header();
@@ -672,7 +731,7 @@
     if (page.filter && !items.some(a => a.category === page.filter)) delete page.filter;
     const routes = { home, albums: libraryPage, gallery: libraryPage, categories: categoriesPage,
       tags: () => titleBar('标签') + (items.some(a => a.tags.length) ? tagList(items) : empty('在相册资料里添加标签，就能在这里快速查找')),
-      likes: likesPage, search, detail: () => detail(items.find(a => a.id === page.id)), about,
+      likes: likesPage, search, detail: () => detail(items.find(a => a.id === page.id)), about, developer,
       curate: curationPage, trash: trashPage };
     main.className = page.name === 'home' ? '' : 'wrap subpage ' + page.name;
     main.innerHTML = routes[page.name](items);
@@ -748,6 +807,13 @@
     const i = userAlbums.findIndex(a => a.id === album.id);
     if (i < 0) userAlbums.unshift(album);
     else userAlbums[i] = album;
+  }
+  function editPhotos(first, batch = [first]) {
+    const source = userAlbums.find(a => a.id === first.albumId || a.photos.some(p => p.id === first.id));
+    develop.open({photos:batch, source, date:today(), onAlbum:edited => {
+      updateAlbum(edited);
+      render();
+    }});
   }
   function albumEditor(album, mode = 'create') {
     const edit = mode === 'edit';
@@ -928,6 +994,7 @@
       }
       if (d.restore || d.purge) return trashDialog(d.restore||d.purge,!!d.restore);
       switch (d.action) {
+        case 'copy-wechat': return copyWechat();
         case 'exhibit': return exhibit();
         case 'demo':
           if (profile.samples) showcase.open({photos:photos(sampleAlbums()),artist:'光屿 · 示例',art:themeArt(scene)});
@@ -951,6 +1018,18 @@
           if (!page.selection.size) return toast('请选择照片');
           return chooseWorks([...page.selection],true);
         case 'batch-delete': return removeDialog(album,null,page.selection);
+        case 'batch-edit': {
+          const batch = photos([album]).filter(p => page.selection.has(p.id));
+          if (batch.length) editPhotos(batch[0], batch);
+          return;
+        }
+        case 'remote':
+        case 'wireless': return window.wireless.open({
+          remoteFirst:d.action==='remote',
+          albums:userAlbums, album, selection:page.selection, date:today(), updateAlbum, render,
+          isLiked:id=>likes.has(id), toggleLike, onEdit:editPhotos,
+          view:id=>navigate('detail',{id})
+        });
         case 'trash':
           pending=true;
           try {trashEntries=await library.trash();} finally {pending=false;}
@@ -986,6 +1065,7 @@
     }
     if (d.photo !== undefined) {
       return viewer.open({ photos: visiblePhotos, index: Number(d.photo),
+        onEdit: editPhotos,
         isLiked: id => likes.has(id), toggleLike, onClose: () => { if (page.name === 'likes') render(); } });
     }
     if (d.cover && album) {

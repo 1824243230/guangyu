@@ -1,6 +1,10 @@
 // Small, rounded line icons shared by navigation, album controls and forms.
 (() => {
   const paths = {
+    copy:'<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a3 3 0 0 0-3-2H6a3 3 0 0 0-3 3v6a3 3 0 0 0 2 3"/>',
+    chat:'<path d="M7 17 3 20l.9-5A7 7 0 0 1 2 10c0-4 3.5-7 8-7s8 3 8 7-3.5 7-8 7H7Z"/><path d="M20.7 10.7a5.8 5.8 0 0 1 .2 7.3l.7 3.2-3.6-1.6a7 7 0 0 1-6.7-.3M7 10h.1m5 0h.1"/>',
+    focus:'<path d="M3 9V5a2 2 0 0 1 2-2h4m6 0h4a2 2 0 0 1 2 2v4m0 6v4a2 2 0 0 1-2 2h-4m-6 0H5a2 2 0 0 1-2-2v-4"/><circle cx="12" cy="12" r="5.3"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
+    wifi:'<path d="M2 8a15.2 15.2 0 0 1 20 0M5.4 11.6a10.1 10.1 0 0 1 13.2 0M8.8 15.2a5.1 5.1 0 0 1 6.4 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
     studio:'<rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-13 5 2.5 2.5 5-5"/>',
     shine:'<path d="M11 3Q10 11 3 12q7 1 8 9 1-8 8-9-7-1-8-9ZM19 2v6m-3-3h6"/>',
     screen:'<rect x="2" y="3" width="20" height="15" rx="3"/><path d="m10 7 5 3.5-5 3.5V7ZM12 18v3m-5 0h10"/>',

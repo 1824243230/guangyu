@@ -136,7 +136,7 @@
       occupied: () => pointers.size > 0 || !!tap || scale > 1 };
   }
 
-  function open({photos, index = 0, isLiked, toggleLike, onClose}) {
+  function open({photos, index = 0, isLiked, toggleLike, onClose, onLive, onEdit}) {
     if (!photos.length) return false;
     back();
     // Liking a photo can change the underlying favorites list while it is open.
@@ -164,6 +164,7 @@
             <div class="viewer-size"></div>
             <div class="viewer-note" role="status"></div>
           </div>
+          ${onEdit ? '<button class="viewer-button viewer-edit">' + window.icon('palette',20) + '修图</button>' : ''}
           ${button('zoom', '放大照片')}
         </div>
       </div>`;
@@ -172,7 +173,7 @@
     const heart = get('heart');
     const zoom = get('zoom');
     let image, originalUrl;
-    const { reset, cancel, toggleZoom } = gestures(stage, {
+    const { reset, cancel, toggleZoom, occupied } = gestures(stage, {
       onSwipe: step,
       onTap: () => dialog.classList.toggle('viewer-immersive'),
       dimensions: () => photos[index],
@@ -267,6 +268,7 @@
     }
 
     function handleKey(event) {
+      if (window.develop?.isOpen()) return;
       if (event.key === 'Tab') dialog.classList.remove('viewer-immersive');
       if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
       event.preventDefault();
@@ -275,6 +277,7 @@
     }
 
     get('back').onclick = back;
+    if (onEdit) get('edit').onclick = () => onEdit(photos[index]);
     heart.onclick = () => setLiked(toggleLike(photos[index].id));
     get('prev').onclick = () => step(-1);
     get('next').onclick = () => step(1);
@@ -290,6 +293,17 @@
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', reset);
     render(clamp(index, 0, photos.length - 1));
+    // Follow new shots only at the end of the roll. Never interrupt a zoom or a swipe.
+    onLive?.(photo => {
+      if (closeCurrent !== close) return;
+      const follow = index === photos.length - 1 && !occupied() && !window.develop?.isOpen();
+      photos.push(photo);
+      if (follow) render(photos.length - 1);
+      else {
+        get('count').textContent = (index + 1) + ' / ' + photos.length;
+        get('next').disabled = false;
+      }
+    });
     return true;
   }
 

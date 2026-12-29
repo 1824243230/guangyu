@@ -1,0 +1,187 @@
+// Exercise the offline editor, including its real worker, against the signed APK.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {globSync} from 'node:fs';
+import {mkdtemp,mkdir,rm,readFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {homedir,tmpdir} from 'node:os';
+import {join,extname} from 'node:path';
+import puppeteer from 'puppeteer-core';
+const executablePath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH
+  || globSync(join(homedir(), '.cache/puppeteer/chrome/*/chrome-linux64/chrome')).sort().pop();
+const files=await mkdtemp(join(tmpdir(),'gy-darkroom-'));
+const mime={'.js':'application/javascript','.html':'text/html','.css':'text/css','.webp':'image/webp',
+  '.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png'};
+const server=createServer(async({url},res)=>{
+  const path=new URL(url,'http://localhost').pathname;
+  try {
+    if (!/^\/[\w./-]+$/.test(path) || !mime[extname(path)]) throw new Error();
+    const payload=await readFile(join(files,'assets',path));
+    res.writeHead(200,{'content-type':mime[extname(path)]}).end(payload);
+  } catch { res.writeHead(404).end(); }
+});
+const browser=await puppeteer.launch({executablePath,args:['--no-sandbox']});
+try {
+  execFileSync('unzip',['-qq','dist/Guangyu.apk','assets/*','-d',files]);
+  await mkdir('dist/preview',{recursive:true});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const origin='http://127.0.0.1:'+server.address().port;
+  const page=await browser.newPage(), errors=[];
+  page.setDefaultTimeout(10000);
+  page.on('pageerror',error=>{errors.push(error.message); console.log(error.message);});
+  page.on('console',msg=>{if (msg.type()==='error') errors.push(msg.text());});
+  page.on('request',r=>{if (!r.url().startsWith(origin) && !/^(blob|data):/.test(r.url())) errors.push(r.url());});
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const click=selector=>page.locator(selector).click();
+  const action=key=>click('[data-do='+key+']');
+  const tool=key=>click('[data-tool='+key+']');
+  const adjust=async(key,value)=>page.$eval('[data-field='+key+']',(el,v)=>{
+    el.value=v;
+    for (const type of ['input','change']) el.dispatchEvent(new Event(type,{bubbles:true}));
+  },value);
+  async function resize(width,height) {
+    await page.setViewport({width,height,deviceScaleFactor:1,isMobile:true,hasTouch:true});
+    await wait(120);
+  }
+  async function checkLayout() {
+    const issues=await page.evaluate(()=>[...document.querySelectorAll('.dv-shell,.dv-panel,.dv-side,.dv-stage,.dv-tools,.dv-top,.dv-bar,.dv-work')]
+      .filter(n=>n.clientWidth+1<n.scrollWidth || !n.clientHeight).map(n=>n.className));
+    assert.deepEqual(issues,[],JSON.stringify(page.viewport()));
+  }
+  async function shot(name) {
+    await wait(300);
+    await checkLayout();
+    await page.screenshot({path:'dist/preview/'+name+'.png'});
+  }
+  await resize(1280,840);
+  await page.evaluateOnNewDocument(()=>localStorage.setItem('gy:motion','false'));
+  await page.goto(origin+'/index.html');
+  await click('[data-album=p4]');
+  await click('.open-photo');
+  await click('.viewer-edit');
+  await page.waitForSelector('[data-do=save]:enabled');
+  await tool('recipe');
+  await click('[data-look="3"]');
+  await tool('black');
+  await action('split');
+  await shot('tablet-darkroom');
+  await action('split');
+  await resize(393,852);
+  await tool('star');
+  await shot('phone-darkroom');
+  for (const [width,height] of [[800,1280],[560,320],[844,390],[320,610]]) {
+    await resize(width,height);
+    await checkLayout();
+  }
+  await tool('prism');
+  await action('suggest');
+  await adjust('x',21);
+  await adjust('dispersion',78);
+  await tool('color');
+  await adjust('temperature',27);
+  await click('[data-color=hsl]');
+  await click('[data-band="3"]');
+  await adjust('h',56);
+  await adjust('s',-12);
+  await adjust('l',20);
+  await resize(844,390);
+  await click('[data-color=curve]');
+  const graph=await (await page.$('.dv-curve')).boundingBox();
+  await page.touchscreen.tap(graph.x+graph.width*.25,graph.y+graph.height*.85);
+  await adjust('tone',20);
+  await resize(1280,840);
+  await shot('tablet-curves');
+  await click('[data-color=lut]');
+  await click('[data-lut=night]');
+  await adjust('mix',73);
+  await resize(393,852);
+  await shot('phone-lut');
+  await action('recipe');
+  await page.type('#dv-name','夜祭');
+  await action('store');
+  const entry=await page.evaluate(()=>JSON.parse(localStorage['gy:recipes'])[0]);
+  assert.equal(entry.values.curve[1],20);
+  assert.equal(entry.values.mix,73);
+  assert.equal(entry.values.temperature,27);
+  assert.deepEqual(entry.values.hsl[3],{h:56,s:-12,l:20});
+  assert.equal(entry.values.lut,'night');
+  assert.equal(entry.values.x,21);
+  assert.equal(await page.evaluate(()=>develop.validRecipes(JSON.parse(localStorage['gy:recipes']))),true);
+  console.log('APK • mobile and tablet, curves, HSL, LUT, star, prism and split comparison passed');
+  // Two large generated files in a restricted album. Keep the originals and their
+  // display restrictions intact even after applying the preset across both.
+  const id=await page.evaluate(async()=>{
+    const canvas=document.createElement('canvas');
+    const input=[];
+    for (const [width,height] of [[3600,2400],[1000,1500]]) {
+      canvas.width=width;canvas.height=height;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#d58e55'; ctx.fillRect(0,0,width,height);
+      ctx.fillStyle='#ffffff';ctx.fillRect(width*.4,height*.2,12,12);
+      const file=await new Promise(r=>canvas.toBlob(r,'image/jpeg'));
+      input.push(new File([file],width+'.jpg',{type:'image/jpeg'}));
+    }
+    return (await library.save({title:'测试',date:'2026-12-18',category:'人像',tags:[],publish:'blocked'},input)).id;
+  });
+  await page.reload();
+  await click('[data-album="'+id+'"]');
+  for (const key of ['manage','batch','select-all','batch-edit']) await click('[data-action="'+key+'"]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  await tool('recipe');
+  await click('[data-apply="0"]');
+  await action('next');
+  await page.waitForSelector('[data-do=save]:enabled');
+  await action('save');
+  await action('copy');
+  await page.waitForSelector('.dv-overlay[hidden]',{timeout:30000});
+  const albums=await page.evaluate(async()=>{
+    const result=[];
+    for (const item of await library.load()) {
+      const photos=[];
+      for (const photo of item.photos) {
+        const file=await library.full(photo.id);
+        const bitmap=await createImageBitmap(file);
+        const c=document.createElement('canvas');
+        c.width=c.height=1;
+        const ctx=c.getContext('2d');
+        ctx.drawImage(bitmap,0,0,1,1);
+        photos.push([bitmap.width,bitmap.height,file.type,...ctx.getImageData(0,0,1,1).data]);
+        bitmap.close();
+      }
+      result.push({id:item.id,publish:item.publish,photos});
+    }
+    return result;
+  });
+  const source=albums.find(x=>x.id===id), edited=albums.find(x=>x.id!==id);
+  assert.equal(albums.length,2);
+  assert.equal(source.publish,'blocked');
+  assert.equal(edited.publish,'blocked');
+  assert.deepEqual(source.photos.map(p=>p.slice(0,2)),[[3600,2400],[1000,1500]]);
+  assert.deepEqual(edited.photos.map(p=>p.slice(0,3)),[[3200,2133,'image/jpeg'],[1000,1500,'image/jpeg']]);
+  for (let i=0;i<2;i++) assert.notDeepEqual(source.photos[i].slice(3),edited.photos[i].slice(3));
+  await action('back');
+  await page.waitForSelector('.dv-shell',{hidden:true});
+  await page.evaluate(()=>{ window.Worker = class { constructor() { throw new Error('Offline worker disabled'); } }; });
+  await click('[data-action=batch-edit]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  await tool('white');
+  await action('suggest');
+  const frame=await (await page.$('.dv-photo')).boundingBox();
+  await page.mouse.move(frame.x+frame.width/2,frame.y+frame.height/2);
+  await page.mouse.down();
+  await page.waitForSelector('.dv-photo.dv-hold');
+  await page.mouse.up();
+  await page.waitForSelector('.dv-photo:not(.dv-hold)');
+  await action('save');
+  await page.select('#dv-edge','1600');
+  await action('copy');
+  await action('stop');
+  await page.waitForSelector('.dv-overlay[hidden]');
+  assert.equal(await page.evaluate(async()=> (await library.load()).some(a=>a.photos.length===1 && a.photos[0].width===1600)),true);
+  assert.deepEqual(errors,[]);
+  console.log('APK • persisted recipe, batch resolution, consent, original sizes, hold to compare, inline fallback and batch cancellation passed');
+} finally {
+  await browser.close();
+  server.close();
+  await rm(files,{recursive:true,force:true});
+}
