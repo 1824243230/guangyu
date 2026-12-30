@@ -110,3 +110,105 @@ test('Downsampled diffusion buffers keep the same relative halo extent at export
     assert.ok(Math.abs(at(preview, x, 12) - at(output, x * 8, 12)) <= 9, 'relative column ' + x / 400);
   }
 });
+
+test('Bubble bokeh turns isolated lights into tinted discs with a luminous rim', () => {
+  const point = photo((x,y) => x === 100 && y === 100 ? [255,208,116,255] : 12);
+  const settings = {bubble:100, bubbleSize:50, bubbleRim:100, bubbleBright:65};
+  const image = render(point, settings);
+  const profile = Array.from({length:40}, (_,d) => at(image,100+d,100));
+  const peak = profile.indexOf(Math.max(...profile.slice(1)), 1);
+  assert.ok(peak >= 8 && peak < 17);
+  assert.ok(profile[0] < profile[peak] * .35, 'the original pin light should become a hollow disc');
+  assert.ok(Math.abs(profile[0] - profile[3]) < 12, 'no sharp bright point remains at the centre');
+  assert.ok(profile[3] > 12 && profile[peak] > profile[3] + 35);
+  assert.ok(profile[peak] > at(image,100+peak,100,2));
+  assert.equal(profile[peak], at(image,100,100-peak));
+  assert.equal(profile[30], 12);
+  assert.ok(at(render(point,{...settings,bubbleRim:0}),100+peak,100) < profile[peak]);
+  assert.deepEqual(render(point,{...settings,bubble:0}), point);
+  assert.deepEqual(render(point,{...settings,bubbleBright:99}), point);
+  const flat = photo(() => 235);
+  assert.deepEqual(render(flat, settings), flat);
+});
+
+test('An unresolved pair of bulbs keeps its luminous rim even with a dark centroid', () => {
+  const pair = photo((x,y)=>y===100 && (x===97 || x===103) ? 255 : 0);
+  const result = render(pair,{bubble:100,bubbleSize:50,bubbleRim:100,bubbleBright:65});
+  const row = Array.from({length:51},(_,i)=>at(result,75+i,100));
+  assert.ok(Math.max(...row)>130, 'dark gap must not set the color of both lights');
+});
+
+test('Saturated stage lights survive automatic selection and retain their own colors', () => {
+  for (const channel of [0,2]) {
+    const color=[0,0,0,255];
+    color[channel]=255;
+    const source=photo((x,y)=>Math.hypot(x-100,y-100)<=3 ? color : 0);
+    const result=render(source,{bubble:95,bubbleBright:55,bubbleSize:50,bubbleRim:90});
+    const row=Array.from({length:18},(_,i)=>at(result,100+i,100,channel));
+    assert.ok(Math.max(...row.slice(6))>110 && row[0]<100, 'channel '+channel);
+    assert.equal(at(result,109,100,2-channel),0);
+  }
+});
+
+test('A clipped white lamp center borrows its tint from the surrounding lantern', () => {
+  const lantern=photo((x,y)=>Math.hypot(x-100,y-100)<2 ? 255 : [178,50,12,255]);
+  const result=render(lantern,{bubble:100,bubbleRim:90,bubbleSize:50,bubblePoints:[{x:.5,y:.5}]});
+  assert.ok(at(result,110,100)-at(result,110,100,2)>60);
+  assert.ok(at(result,110,100,1)>at(result,110,100,2));
+});
+
+test('Overlapping bubble rims add light independently of tap order', () => {
+  const source=photo((x,y)=>y!==100 ? 0 : x===95 ? [255,65,10,255] : x===105 ? [10,128,255,255] : 0);
+  const left={x:.475,y:.5},right={x:.525,y:.5};
+  const draw=points=>render(source,{bubble:90,bubbleSize:50,bubbleRim:95,bubblePoints:points});
+  const pair=draw([left,right]),reverse=draw([right,left]);
+  assert.ok(pair.data.every((n,i)=>n===reverse.data[i]),'order changed the output');
+  assert.ok(at(pair,105,100)>160 && at(pair,95,100,2)>160, 'both colored rims must be visible');
+});
+
+test('Hand-placed bubble bokeh scales with resolution and respects transparent pixels', () => {
+  const settings = {bubble:90, bubbleSize:55, bubblePoints:[{x:.25,y:.5}]};
+  const frame = side => photo((x,y) => x%11===0 ? [50,60,80,0] : [52,62,77,255],side,side);
+  const small = render(frame(201), settings);
+  const big = render(frame(401), settings);
+  assert.equal(at(small,55,100), 50);
+  assert.equal(at(small,55,100,3), 0);
+  assert.ok(at(small,54,100)>52);
+  assert.equal(at(small,150,100), 52);
+  const rim = (img,x) => {
+    const row = Array.from({length:x},(_,d) => at(img,x+d,x*2));
+    return row.indexOf(Math.max(...row));
+  };
+  assert.ok(Math.abs(rim(big,100)-rim(small,50)*2)<=2);
+  assert.ok(rim(render(frame(201), {...settings,bubbleSize:95}),50) > rim(small,50));
+  assert.deepEqual(render(frame(201), settings), small);
+  const black = photo(()=>0);
+  assert.deepEqual(render(black, settings), black, 'selecting black must not invent a light source');
+});
+
+test('Bubble bokeh prioritizes luminous areas over fine glints and redistributes the bright core', () => {
+  const lamps = photo((x,y) => {
+    if (Math.hypot(x-150,y-100) < 7) return [255,243,196,255];
+    if (x<104 && x%20===10 && y%20===10) return 255;
+    return 20;
+  });
+  const image = render(lamps,{bubble:80,bubbleSize:50,bubbleRim:85});
+  assert.ok(at(image,160,100)>70);
+  assert.ok(at(image,150,100) < at(image,160,100) * .7);
+  assert.equal(at(image,10,10),255);
+  const hidden = photo((x,y) => x===100 && y===100 ? [255,128,55,0] : 20);
+  assert.deepEqual(render(hidden,{bubble:80,bubblePoints:[{x:.5,y:.5}]}),hidden);
+});
+
+
+test('The annular defocus kernel softens real background detail only near chosen light sources', () => {
+  const image = photo((x,y) => (x===100 && y===100) ? 255 : x%2 ? 10 : 105);
+  const settings = {bubble:100,bubbleSize:50,bubblePoints:[{x:.5,y:.5}]};
+  const hollow = render(image,{...settings,bubbleRim:100});
+  const soft = render(image,{...settings,bubbleRim:0});
+  assert.ok(Math.abs(at(hollow,103,100)-at(hollow,104,100))<20);
+  assert.ok(at(hollow,100,100)<at(soft,100,100));
+  assert.ok(at(hollow,110,100)>at(soft,110,100));
+  assert.equal(at(hollow,120,100),105);
+  assert.equal(at(hollow,121,100),10);
+});

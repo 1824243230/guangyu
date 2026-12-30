@@ -38,8 +38,6 @@
   async function run(store, key, update) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      // A save can be followed immediately by a process exit or deletion of
-      // a wireless inbox file. Request durable storage before acknowledging it.
       const tx = update
         ? db.transaction(['albums', 'originals', 'trash'], 'readwrite', {durability:'strict'})
         : db.transaction(store, 'readonly');
@@ -73,70 +71,135 @@
     return [prefix, Date.now().toString(36), ...random].join('-');
   }
 
+  const hasImage = value => value instanceof Blob && value.size > 0;
   function display(album) {
     if (!album.publish) album.publish = 'private';
     for (const photo of album.photos) {
-      if (!thumbnails.has(photo.id)) thumbnails.set(photo.id, URL.createObjectURL(photo.thumb));
-      photo.thumb = thumbnails.get(photo.id);
+      if (!thumbnails.has(photo.id) && hasImage(photo.thumb)) {
+        thumbnails.set(photo.id, URL.createObjectURL(photo.thumb));
+      }
+      photo.thumb = thumbnails.get(photo.id) || 'assets/mark.svg';
     }
     return album;
   }
 
-  async function prepare(file) {
-    const image = new Image();
-    const url = URL.createObjectURL(file);
-    try {
-      // The decoded image dimensions already include the camera's EXIF rotation.
-      image.src = url;
-      await image.decode();
-      const { naturalWidth: width, naturalHeight: height } = image;
-      if (!width || !height) throw new Error();
-      const scale = Math.min(1, 680 / Math.max(width, height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(width * scale));
-      canvas.height = Math.max(1, Math.round(height * scale));
-      const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const thumb = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', 0.9));
-      if (!thumb) throw new Error();
-      return { id: uniqueId('photo'), name: file.name, thumb, width, height };
-    } catch {
-      throw new Error('无法读取照片「' + file.name.slice(0, 48) + '」，请检查图片格式或文件是否损坏');
-    } finally {
-      image.removeAttribute('src');
-      URL.revokeObjectURL(url);
-    }
-  }
-
-  async function load() {
-    return (await run('albums')).reverse().map(display);
-  }
-
-  async function full(photoId, {allowMissing = false} = {}) {
-    const blob = await run('originals', photoId);
-    // Only an absent key is optional. Storage failures must keep the inbox copy pending.
-    if (!blob && !allowMissing) throw new Error('原图不存在');
+  // Decode RAW for display only. The full-resolution original always stays in
+  // the originals store, never replaced by a canvas or an embedded preview.
+  async function encode(canvas, type) {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, type, .9));
+    if (!blob) throw new Error('无法生成预览，请检查可用内存');
     return blob;
   }
 
-  // The caller has checked the incoming bytes against the transfer digest.
-  // Recheck ownership and privacy inside the write transaction. add() also
-  // prevents a concurrent writer from being overwritten after our first read.
-  async function repairOriginal(albumId, photoId, hash, file) {
-    const album = await run('albums',albumId,(current, albums, originals) => {
-      if (current?.publish !== 'private') throw new LibraryError('请检查原照片是否仍在私密相册');
-      const photo = current.photos.find(p=>p.id === photoId);
-      if (!photo || !/^[a-f0-9]{64}$/.test(hash) || photo.receivedHash !== hash) {
-        throw new LibraryError('照片记录已更改，请重新打开无线传图');
+  async function prepare(file) {
+    const ext = window.GYRaw?.extension(file);
+    const name = ext && !file.name.toLowerCase().endsWith('.' + ext) ? file.name + '.' + ext : file.name;
+    let image, url;
+    const canvas = document.createElement('canvas');
+    try {
+      if (ext) {
+        image = await GYRaw.decode(file, {preview:true});
+      } else {
+        image = new Image();
+        url = URL.createObjectURL(file);
+        image.src = url;
+        await image.decode();
       }
-      originals.add(file.slice(0,file.size,file.type), photoId);
-      return current;
-    });
-    return display(album);
+      const w = image.naturalWidth || image.width, h = image.naturalHeight || image.height;
+      if (!w || !h) throw new Error();
+      const scale = Math.min(1, 680 / Math.max(w, h));
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const thumb = await encode(canvas, 'image/webp');
+      return {id:uniqueId('photo'), name, thumb, width:image.sourceWidth || w, height:image.sourceHeight || h};
+    } catch (error) {
+      const reason = ext ? error.message || 'RAW 格式不支持或文件已损坏' : '请检查图片格式或文件是否损坏';
+      throw new Error('无法读取照片「' + name.slice(0, 48) + '」，' + reason);
+    } finally {
+      if (url) {
+        image.removeAttribute('src');
+        URL.revokeObjectURL(url);
+      } else image?.close?.();
+      canvas.width = canvas.height = 1;
+    }
   }
 
-  async function save(info, selected = [], progress, receivedHash) {
+  async function preview(file, signal) {
+    if (!window.GYRaw?.is(file)) return file;
+    const canvas = await GYRaw.decode(file, {preview:true, signal});
+    try {
+      if (signal?.aborted) throw new DOMException('已取消预览','AbortError');
+      return await encode(canvas, 'image/jpeg');
+    } finally {
+      canvas.close?.();
+    }
+  }
+
+  // Never send a missing thumbnail to createObjectURL. Decode only affected
+  // originals, one at a time, and leave all original files untouched.
+  async function repairThumbnails(album) {
+    const replacements = new Map();
+    for (const photo of album.photos) {
+      if (hasImage(photo.thumb) || thumbnails.has(photo.id)) continue;
+      try {
+        const original = await full(photo.id);
+        const file = new File([original], photo.name, {type:original.type});
+        photo.thumb = (await prepare(file)).thumb;
+        replacements.set(photo.id, photo.thumb);
+      } catch { /* Even an unavailable original must not hide the other albums. */ }
+    }
+    if (!replacements.size) return;
+    try {
+      await run('albums',album.id,(current,store)=>{
+        // A user may have edited or deleted the album during decoding.
+        if (!current) return;
+        let changed=false;
+        for (const photo of current.photos) {
+          if (hasImage(photo.thumb) || !replacements.has(photo.id)) continue;
+          photo.thumb=replacements.get(photo.id);
+          changed=true;
+        }
+        if (changed) store.put(current);
+      });
+    } catch { /* Still use the recovered preview in memory if storage is full. */ }
+  }
+
+  // Leave damaged records in IndexedDB for recovery. A single bad record
+  // must not prevent the user from opening or copying the remaining photos.
+  const validId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]+$/.test(value);
+  function readableAlbum(a) {
+    return validId(a?.id) && typeof a.title==='string' && typeof a.category==='string' &&
+      typeof a.date==='string' && /^\d{4}-\d\d-\d\d$/.test(a.date) &&
+      Array.isArray(a.tags) && a.tags.every(tag=>typeof tag==='string') &&
+      Array.isArray(a.photos) && a.photos.length &&
+      a.photos.every(p=>validId(p?.id) && typeof p.name==='string');
+  }
+  function readableBatch(entry) {
+    return validId(entry?.id) && readableAlbum(entry.album) && Array.isArray(entry.liked) &&
+      Array.isArray(entry.positions) && entry.positions.length===entry.album.photos.length &&
+      entry.positions.every(pos=>Number.isSafeInteger(pos) && pos>=0) &&
+      Number.isSafeInteger(orderOf(entry));
+  }
+  async function load(onDamage) {
+    const records = await run('albums');
+    const albums = records.filter(readableAlbum).reverse();
+    if (albums.length!==records.length) onDamage?.(records.length-albums.length);
+    for (const album of albums) {
+      if (album.photos.some(photo=>!hasImage(photo.thumb))) await repairThumbnails(album);
+    }
+    return albums.map(display);
+  }
+
+  async function full(photoId) {
+    const blob = await run('originals', photoId);
+    if (!hasImage(blob)) throw new Error('原图不存在');
+    return blob;
+  }
+
+  async function save(info, selected = [], progress) {
     const { id, title, category, date, tags } = info;
     const files = Array.from(selected);
     if (!id && !files.length) throw new Error('请至少选择一张照片');
@@ -150,13 +213,6 @@
     const key = id || uniqueId('album');
     const album = await run('albums', key, (current, albums, originals) => {
       if (id && !current) throw new LibraryError('相册不存在');
-      if (receivedHash) {
-        if (added.length !== 1 || !/^[a-f0-9]{64}$/.test(receivedHash) ||
-            info.publish !== 'private' || (id && (current.publish || 'private') !== 'private')) {
-          throw new LibraryError('接收相册已更改，请重新选择私密相册');
-        }
-        added[0].receivedHash = receivedHash;
-      }
       const record = { id: key, title, category, date, tags, photos: [...(current?.photos || []), ...added] };
       for (const field of ['ip','role','coser','place','style','gear','lens','exposure','scene','notes']) {
         record[field] = info[field] ?? current?.[field] ?? '';
@@ -166,7 +222,9 @@
       if (record.publish === 'public' && id && files.length) record.publish = 'private';
       added.forEach((photo, i) => {
         const file = files[i];
-        originals.add(file.slice(0, file.size, file.type), photo.id);
+        // Some Android file providers return an empty or generic MIME type for RAW.
+        const type = window.GYRaw?.mime(file) || file.type;
+        originals.add(file.slice(0, file.size, type), photo.id);
       });
       if (id) albums.put(record);
       else albums.add(record);
@@ -207,7 +265,7 @@
     const request = trash.getAll();
     request.onsuccess = () => {
       for (const entry of request.result) {
-        if (entry.album.id !== album.id) continue;
+        if (entry.album?.id !== album.id || !readableBatch(entry)) continue;
         entry.positions = entry.album.photos.map((_,i) => album.photos.length + i);
         trash.put(entry);
       }
@@ -271,7 +329,9 @@
       else {
         const history = trash.getAll();
         history.onsuccess = () => {
-          for (const prior of history.result) lastDeletion = Math.max(lastDeletion,orderOf(prior));
+          for (const prior of history.result) {
+            if (readableBatch(prior)) lastDeletion = Math.max(lastDeletion,orderOf(prior));
+          }
           add();
         };
       }
@@ -286,8 +346,11 @@
     }
     return left && display(left);
   }
-  async function trash() {
-    return (await run('trash')).sort((a,b)=>orderOf(b)-orderOf(a));
+  async function trash(onDamage) {
+    const records = await run('trash');
+    const entries = records.filter(readableBatch);
+    if (entries.length!==records.length) onDamage?.(records.length-entries.length);
+    return entries.sort((a,b)=>orderOf(b)-orderOf(a));
   }
   // Each batch records indices in the album as it looked at deletion time.
   // Swap two consecutive deletions without changing the remaining photos.
@@ -306,11 +369,12 @@
     let result;
     await run('trash', id, (entry, trash, originals, tx) => {
       if (!entry) throw new LibraryError('该项目已移出回收站');
+      if (!readableBatch(entry)) throw new LibraryError('回收站记录异常，请检查备份');
       const albums = tx.objectStore('albums');
       const current = restore ? albums.get(entry.album.id) : albums.getKey(entry.album.id);
       const request = trash.getAll();
       request.onsuccess = () => {
-        const batches = request.result.filter(t => t.album.id === entry.album.id)
+        const batches = request.result.filter(t => t.album?.id === entry.album.id && readableBatch(t))
           .sort((a,b) => orderOf(a) - orderOf(b) || Number(a.whole) - Number(b.whole));
         const index = batches.findIndex(t => t.id === id);
         // Undo a restore as the last deletion, or treat a purge as the first.
@@ -345,5 +409,6 @@
   }
   const restore = id => takeFromTrash(id, true);
   const purge = id => takeFromTrash(id, false);
-  window.library = { load, save, full, repairOriginal, remove, cover, reorder, recycle, trash, restore, purge };
+  const accept = window.GYRaw ? 'image/*,application/octet-stream,' + GYRaw.accept : 'image/*';
+  window.library = { accept, load, save, full, preview, remove, cover, reorder, recycle, trash, restore, purge };
 })();

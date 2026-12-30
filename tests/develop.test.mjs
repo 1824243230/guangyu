@@ -242,7 +242,7 @@ test('G’MIC creative controls, undo, redo and saved recipes work alongside leg
   assert.equal(await intensity(), 80);
 });
 
-test('G’MIC lazy loading, tile edges, alpha, exact strength blending and bounded image sizes', async t => {
+test('G’MIC lazy loading, tile edges, alpha, exact strength blending and tiled images above 3200 px', async t => {
   const {page} = await openApp(t, 800);
   const result = await page.evaluate(async () => {
     const fx = GYCreative.create();
@@ -283,7 +283,20 @@ test('G’MIC lazy loading, tile edges, alpha, exact strength blending and bound
   assert.equal(result.images.length,9);
   for (const f of result.images) assert.ok(f.alpha && f.blend && f.different,JSON.stringify(f));
   assert.ok(result.error/(109*10*3)<.1,'edge pixels differ by ' + result.error);
-  await assert.rejects(page.evaluate(()=>GYCreative.create().apply(new ImageData(3201,2),
+  const large = await page.evaluate(async () => {
+    const fx = GYCreative.create();
+    const edited = [];
+    for (const [w,h] of [[8200,43],[43,8200]]) {
+      const image = new ImageData(w,h);
+      image.data.fill(105);
+      await fx.apply(image,{creative:'cyan',intensity:90});
+      const pixels=image.data;
+      edited.push(pixels.every((v,i)=>v===pixels[i%4]) && pixels[0]!==105 && pixels[3]===105);
+    }
+    return edited;
+  });
+  assert.deepEqual(large,[true,true]);
+  await assert.rejects(page.evaluate(()=>GYCreative.create().apply({width:4096,height:2,data:new Uint8ClampedArray(8)},
     {creative:'cel',intensity:90})),/尺寸/);
 });
 
@@ -523,4 +536,346 @@ test('Batch copies stop at a library write failure, then resume without duplicat
   assert.match(partial.message, /已保存 1 张.*存储空间不足/);
   const retry = await save();
   assert.deepEqual(retry.names, ['p1-1-光屿.jpg','p1-2-光屿.jpg','p2-1-光屿.jpg']);
+});
+
+test('Bubble bokeh has independent point selection, undo and backward-compatible presets', async t => {
+  const {page, click, action, edit, set, changed} = await openApp(t, 320);
+  await click('[data-album=p4]');
+  await click('.open-photo');
+  const original = await edit();
+  assert.ok(await page.$('[data-tool=bubble]'));
+  await click('[data-tool=bubble]');
+  await action('suggest');
+  const auto = await changed(original);
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.match(await page.$eval('.dv-hint',el=>el.textContent),/自动找到 [1-9]\d* 处/);
+  const frame = await (await page.$('.dv-photo')).boundingBox();
+  await page.touchscreen.tap(frame.x + frame.width * .32, frame.y + frame.height * .26);
+  await page.waitForSelector('[data-do=auto]');
+  const placed = await changed(auto);
+  await set('bubbleSize', 80);
+  const large = await changed(placed);
+  await action('undo');
+  await page.waitForFunction(value => signature() === value, {}, placed);
+  await action('redo');
+  await page.waitForFunction(value => signature() === value, {}, large);
+  await action('recipe');
+  await page.locator('#dv-name').fill('街灯泡泡');
+  await action('store');
+  await page.waitForSelector('.dv-overlay[hidden]');
+  const row = await page.evaluate(() => JSON.parse(localStorage['gy:recipes'])[0]);
+  assert.equal(row.values.points.length,0);
+  assert.equal(row.values.bubblePoints.length,1);
+  assert.equal(row.values.bubbleSize,80);
+  const {bubble,bubblePoints,bubbleSize,bubbleBright,bubbleRim,...legacy} = row.values;
+  const valid = values => page.evaluate(v=>develop.validRecipes([{name:'旧预设',values:v}]),values);
+  assert.ok(bubble>0 && await valid(row.values) && await valid(legacy));
+  assert.equal(await valid({...legacy,bubble}),false);
+  assert.equal(await valid({...row.values,bubblePoints:[{x:-1,y:0}]}),false);
+  await action('auto');
+  await page.waitForSelector('[data-field=bubbleBright]');
+  await action('section');
+  await page.waitForFunction(value => signature() === value, {}, original);
+  await click('[data-tool=recipe]');
+  await click('[data-apply="0"]');
+  await page.waitForFunction(value => signature() === value, {}, large);
+});
+
+test('Bubble guidance explains an empty automatic result without changing the photo', async t => {
+  const {page,click,action}=await openApp(t,393);
+  await page.evaluate(()=>{
+    const c=document.createElement('canvas');
+    c.width=c.height=120;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#555';
+    ctx.fillRect(0,0,120,120);
+    develop.open({photos:[{name:'灰卡',src:c.toDataURL()}]});
+  });
+  await page.waitForSelector('[data-do=save]:enabled');
+  await click('[data-tool=bubble]');
+  await action('suggest');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.match(await page.$eval('.dv-hint',el=>el.textContent),/未找到.*门槛.*点选/);
+  assert.ok(await page.evaluate(()=>signature()===signature('.dv-original')));
+  await action('section');
+  assert.match(await page.$eval('.dv-hint',el=>el.textContent),/推荐/);
+});
+
+test('Original output keeps all pixels, even above 8 MP, with smaller exports strictly opt-in', async t => {
+  const {page, action} = await openApp(t, 393);
+  assert.deepEqual(await page.evaluate(() => [
+    developIO.dimensions(7028,4688,0), developIO.dimensions(6048,4024),
+    developIO.dimensions(3200,3200,3200), developIO.dimensions(923,670,1600)
+  ]), [[7028,4688],[6048,4024],[3200,3200],[923,670]]);
+  await page.evaluate(()=>{
+    const image = document.createElement('canvas');
+    image.width=3600; image.height=2400;
+    develop.open({photos:[{name:'风景.jpg',src:image.toDataURL('image/jpeg')}]});
+  });
+  await page.waitForSelector('[data-do=save]:enabled');
+  await action('save');
+  assert.equal(await page.$eval('#dv-edge',el=>el.value),'0');
+  assert.match(await page.$eval('#dv-output',el=>el.innerText),/3600 × 2400/);
+  await page.select('#dv-edge','3200');
+  assert.match(await page.$eval('#dv-output',el=>el.innerText),/3200 × 2133/);
+});
+
+test('DNG sensor pixels without a thumbnail can be developed, graded, and saved as a full-size JPEG', async t => {
+  const {makeDng} = await import('./raw-fixture.mjs');
+  const {writeFile, mkdtemp,rm} = await import('node:fs/promises');
+  const {tmpdir} = await import('node:os');
+  const folder = await mkdtemp(join(tmpdir(),'guangyu-raw-'));
+  t.after(()=>rm(folder,{recursive:true,force:true}));
+  const path = join(folder,'sample.DNG');
+  await writeFile(path,makeDng(4100,2160));
+  const {page, action, click} = await openApp(t, 1024);
+  await page.evaluate(()=>{ const el=document.createElement('input'); el.type='file'; el.id='raw-source'; el.hidden=true; document.body.append(el); });
+  await (await page.$('#raw-source')).uploadFile(path);
+  const meta = await page.evaluate(async()=>{
+    const file=document.querySelector('#raw-source').files[0];
+    const album=await library.save({title:'DNG',category:'日常',date:'2026-12-30',tags:[]},[file]);
+    const photo=album.photos[0];
+    develop.open({photos:[photo],source:album,onAlbum:result=>{window.savedRawEdit=result;}});
+    return [photo.width,photo.height,photo.name];
+  });
+  assert.deepEqual(meta,[4100,2160,'sample.DNG']);
+  await page.waitForSelector('[data-do=save]:enabled');
+  await click('[data-tool=creative]');
+  await click('[data-creative=sepia]');
+  await page.waitForSelector('[data-do=save]:enabled');
+  await action('save');
+  assert.match(await page.$eval('#dv-output',el=>el.innerText),/4100 × 2160/);
+  await action('copy');
+  await page.waitForFunction(()=>!!window.savedRawEdit, {timeout:60000});
+  const copy=await page.evaluate(async()=>{
+    const photo=window.savedRawEdit.photos[0];
+    const file=await library.full(photo.id);
+    const image=await createImageBitmap(file);
+    const ctx=document.createElement('canvas').getContext('2d');
+    ctx.drawImage(image,-3680,-180);
+    const rgb=[...ctx.getImageData(0,0,1,1).data];
+    image.close();
+    return {size:[photo.width,photo.height],type:file.type,rgb};
+  });
+  assert.deepEqual(copy.size,[4100,2160]);
+  assert.equal(copy.type,'image/jpeg');
+  assert.ok(copy.rgb[0]>copy.rgb[2], 'sepia reaches the far right side of the blue quadrant');
+});
+
+test('Eight portrait presets keep the four themes, interpolate strength, and restore saved edits', async t=>{
+  const {page,click,action,set,edit}=await openApp(t,393);
+  await click('[data-album=p4]'); await click('.open-photo');
+  const original=await edit();
+  await click('[data-tool=recipe]');
+  assert.equal(await page.$$eval('[data-look]',els=>els.length),12);
+  const settle=async()=>{
+    await page.waitForSelector('.dv-shell [data-do=save]:enabled');
+    return page.evaluate(()=>signature());
+  };
+  const applied=new Set([original]);
+  for(let i=4;i<12;i++){
+    await click('[data-look="'+i+'"]');
+    applied.add(await settle());
+  }
+  assert.equal(applied.size,9);
+  const full=await settle();
+  await set('portraitAmount',0);
+  assert.equal(await settle(),original);
+  await set('portraitAmount',53);
+  const partial=await settle();
+  assert.ok(![original,full].includes(partial));
+  await action('undo');
+  assert.equal(await settle(),original);
+  await action('redo');
+  assert.equal(await settle(),partial);
+  assert.equal(await page.$eval('[data-field=portraitAmount]',i=>i.value),'53');
+  await action('recipe');
+  await page.type('#dv-name','半调银盐');
+  await action('store');
+  const row=await page.evaluate(()=>JSON.parse(localStorage['gy:recipes'])[0]);
+  assert.equal(row.values.saturation,-53);
+  await action('reset');
+  await click('[data-tool=recipe]');
+  await click('[data-apply="0"]');
+  assert.equal(await settle(),partial);
+});
+
+test('Professional grading edits independent RGB channels, three wheels, tonal ranges and skin settings with compatible presets',async t=>{
+  const {page,click,action,set,edit}=await openApp(t,1280);
+  await click('[data-album=p4]');await click('.open-photo');
+  const original=await edit();
+  await click('[data-tool=color]');
+  const tab=name=>click('[data-color="'+name+'"]');
+  await tab('tone');
+  for (const [key,value] of Object.entries({contrast:12,highlights:-18,shadowLift:22,whites:-3,blacks:3})) await set(key,value);
+  await tab('curve');
+  await click('[data-channel=redCurve]'); await set('tone',67);
+  await click('[data-channel=blueCurve]'); await set('tone',43);
+  await action('linear');
+  await click('[data-channel=curve]');
+  assert.equal(await page.$eval('[data-field=tone]',i=>i.value),'50');
+  await tab('skin');
+  await set('skinHue',-11);await set('skinSaturation',7);await set('skinLight',12);await set('skinProtect',70);
+  await tab('grade');
+  await set('shadeHue',221);await set('shadeSat',33);
+  await click('[data-zone=mid]');await set('midHue',321);await set('midSat',13);
+  await click('[data-zone=light]');await set('lightHue',48);await set('lightSat',26);
+  await set('gradeBalance',-31);
+  await page.waitForSelector('[data-do=save]:enabled');
+  const result=await page.evaluate(()=>signature());
+  assert.notEqual(result,original);
+  await action('recipe');await page.type('#dv-name','调色备份');await action('store');
+  const {values}=await page.evaluate(()=>JSON.parse(localStorage['gy:recipes'])[0]);
+  assert.deepEqual(values.redCurve,[0,25,67,75,100]);
+  assert.deepEqual(values.blueCurve,values.curve);
+  assert.deepEqual([values.shadeSat,values.midSat,values.lightSat,values.gradeBalance,values.skinProtect],[33,13,26,-31,70]);
+  const valid=v=>page.evaluate(v=>develop.validRecipes([{name:'测试',values:v}]),v);
+  assert.ok(await valid(values));
+  for(const patch of [{skinProtect:-1},{contrast:-101},{midHue:361},{greenCurve:[1,2]},{shadeSat:120}])
+    assert.equal(await valid({...values,...patch}),false);
+  const legacy={...values};
+  for(const k of ['contrast','highlights','shadowLift','whites','blacks','saturation','vibrance','skinHue','skinSaturation',
+    'skinLight','skinProtect','gradeBalance','shadeHue','midHue','lightHue','shadeSat','midSat','lightSat','redCurve','greenCurve','blueCurve'])
+    delete legacy[k];
+  assert.ok(await valid(legacy));
+  assert.equal(await valid({...legacy,skinHue:1}),false);
+  await action('section');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.notEqual(await page.evaluate(()=>signature()),result);
+  await action('undo');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.equal(await page.evaluate(()=>signature()),result);
+});
+
+test('White balance picker neutralizes an unclipped gray target without changing exposure',async t=>{
+  const {page,click,action,set}=await openApp(t,393);
+  await page.evaluate(()=>{
+    const c=document.createElement('canvas'); c.width=480; c.height=360;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='rgb(168,146,130)';ctx.fillRect(0,0,480,360);
+    develop.open({photos:[{name:'白平衡参考',src:c.toDataURL()}]});
+  });
+  await page.waitForSelector('[data-do=save]:enabled');
+  await click('[data-tool=color]');await set('exposure',3);
+  await action('sampleWB');
+  await click('.dv-photo');
+  await page.waitForSelector('[data-do=save]:enabled');
+  const [r,g,b]=await page.$eval('.dv-edited',c=>[...c.getContext('2d').getImageData(20,20,1,1).data]);
+  assert.ok(Math.max(r,g,b)-Math.min(r,g,b)<=2,[r,g,b]);
+  assert.equal(await page.$eval('[data-field=exposure]',el=>el.value),'3');
+});
+
+test('Touch grading wheels use angle and radius, keep overlays off the original, and fit phone and tablet panels', async t=>{
+  const {page,click,action,edit}=await openApp(t,393);
+  await click('[data-album=p4]'); await click('.open-photo');
+  const original=await edit();
+  await click('[data-tool=color]'); await click('[data-color=grade]');
+  const wheel=await page.$('[data-wheel=light]');
+  await wheel.scrollIntoView();
+  const {x,y,width,height}=await wheel.boundingBox();
+  await page.touchscreen.tap(x+width*.84,y+height*.5);
+  await page.waitForSelector('[data-do=save]:enabled');
+  const [h,s]=await page.evaluate(()=>['lightHue','lightSat'].map(k=>+document.querySelector('[data-field='+k+']').value));
+  assert.ok((h<4||h>356) && s>=66 && s<=76,JSON.stringify({h,s}));
+  const grade=await page.evaluate(()=>signature());
+  assert.notEqual(grade,original);
+  await click('[data-scope=highlight]');
+  await page.waitForSelector('.dv-photo .dv-clipping');
+  assert.equal(await page.evaluate(()=>signature()),grade);
+  await click('[data-scope=expand]');
+  for(const [width,height] of [[320,568],[568,320],[393,852],[768,1024],[1280,840]]){
+    await page.setViewport({width,height,isMobile:true,hasTouch:true});
+    assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.dv-panel,.dv-wheels,.dv-scope-row,.dv-top,.dv-slider,.dv-colors')]
+      .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className)),[],String(width));
+  }
+  await click('[data-tool=white]');
+  assert.equal(await page.$('.dv-clipping'),null);
+  await action('undo');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.equal(await page.evaluate(()=>signature()),original);
+});
+
+test('Android back during a wheel gesture protects the current edit and keeps it undoable', async t=>{
+  const {page,click,action,edit}=await openApp(t,393);
+  await click('[data-album=p4]'); await click('.open-photo');
+  const original=await edit();
+  await click('[data-tool=color]'); await click('[data-color=grade]');
+  const wheel=await page.$('[data-wheel=mid]');
+  await wheel.scrollIntoView();
+  const {x,y,width,height}=await wheel.boundingBox();
+  await page.touchscreen.touchStart(x+width*.84,y+height*.5);
+  assert.ok(await page.$eval('[data-field=midSat]',el=>Number(el.value)>50));
+  await page.evaluate(()=>handleAndroidBack());
+  await page.touchscreen.touchEnd();
+  assert.ok(await page.$('.dv-card [data-do=resume]'),'An unfinished gesture still counts as an edit');
+  await action('resume');
+  await page.waitForSelector('[data-do=save]:enabled');
+  const adjusted=await page.evaluate(()=>signature());
+  assert.ok(adjusted!==null && adjusted!==original,'Resume renders the full preview');
+  await action('undo');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.equal(await page.evaluate(()=>signature()),original);
+});
+
+test('Switching or leaving batch editing cancels obsolete full image decodes', async t=>{
+  const {page,action}=await openApp(t,393);
+  await page.evaluate(()=>{
+    const decode=HTMLImageElement.prototype.decode;
+    window.pendingImages=[];
+    HTMLImageElement.prototype.decode=function(){
+      if (!this.src.includes('p1-1.webp')) return decode.call(this);
+      return new Promise(resolve=>pendingImages.push({image:this,resolve}));
+    };
+    develop.open({photos:['p1-1','p1-2','p1-1'].map(name=>({name,src:'assets/photos/'+name+'.webp'}))});
+  });
+  await page.waitForFunction(()=>pendingImages.length===1);
+  await action('next');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.ok(await page.evaluate(()=>!pendingImages[0].image.hasAttribute('src')),'First decode released on next');
+  await action('next');
+  await page.waitForFunction(()=>pendingImages.length===2);
+  await action('back');
+  assert.ok(await page.evaluate(()=>pendingImages.every(({image})=>!image.hasAttribute('src'))),'Last decode released on close');
+  await page.evaluate(()=>pendingImages.forEach(({resolve})=>resolve()));
+});
+
+test('An oversized panorama fails before allocating JPEG strips or loading a pixel-art tile', async t=>{
+  const {page}=await openApp(t,393);
+  const result=await page.evaluate(async()=>{
+    const src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="100000" height="10"/>');
+    const panorama={name:'panorama.svg',src};
+    const worker={run(){throw new Error('Worker received unsupported dimensions');}};
+    const message=await developIO.jpeg(panorama,0,{creative:'pixel'},worker).catch(error=>error.message);
+    const renderer=developIO.renderer();
+    try {
+      const resized=await developIO.jpeg(panorama,1600,{},renderer);
+      const image=await createImageBitmap(resized);
+      const size=[image.width,image.height];
+      image.close();
+      return {message,size};
+    } finally { renderer.close(); }
+  });
+  assert.match(result.message,/JPEG 编码范围/);
+  assert.deepEqual(result.size,[1600,1]);
+  await assert.rejects(page.evaluate(()=>GYCreative.create().apply(new ImageData(100000,1),
+    {creative:'pixel',intensity:80})),/尺寸/);
+  assert.ok(await page.evaluate(()=>!window.createGyGmic));
+});
+
+test('Canvas loss during export reports a failure instead of saving a blank JPEG', async t=>{
+  const {page}=await openApp(t,393);
+  const message=await page.evaluate(async()=>{
+    const renderer=developIO.renderer();
+    const original=CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData=(_x,_y,w,h)=>new ImageData(w,h);
+    try {
+      await developIO.jpeg({name:'day.webp',src:'assets/photos/p1-1.webp'},0,{},renderer);
+      return 'saved';
+    } catch (error) { return error.message; }
+    finally {
+      CanvasRenderingContext2D.prototype.getImageData=original;
+      renderer.close();
+    }
+  });
+  assert.match(message,/内存/);
 });

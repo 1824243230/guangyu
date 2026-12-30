@@ -2,16 +2,9 @@
 (() => {
   'use strict';
   const types = {job: '拍摄记录', event: '漫展计划', person: 'Coser 通讯录'};
-  const tabs = {jobs: '工作台', ideas: '动作灵感', compare: '原片对比'};
+  const tabs = {jobs: '工作台', compare: '原片对比'};
   const stages = ['待拍摄', '待选片', '待修图', '修图中', '待确认', '待返片', '已返片', '已归档'];
   const grants = ['待确认', '仅私下返片', '可公开展示', '限定用途', '不授权'];
-  const groups = ['单人', '坐姿', '动态', '道具', '双人', '情绪'];
-  const studies = [...window.soloPoses, ...window.scenePoses];
-  // Mix the categories in the gallery without changing their teaching order
-  // within a category. Only these bundled records contain drawing commands.
-  const lessons = groups.map(group=>studies.filter(item=>item.group===group));
-  const guides = Array.from({length:Math.max(...lessons.map(set=>set.length))},
-    (_,i)=>lessons.map(set=>set[i]).filter(Boolean)).flat();
   const clean = (v = '') => String(v ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;')
     .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
   const uid = type => type + '-' + [...crypto.getRandomValues(new Uint8Array(16))]
@@ -32,14 +25,11 @@
   }).join('');
   const glyphs = {
     lock:'M6 10V8a6 6 0 0 1 12 0v2M5 10h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1ZM12 14v3',
-    shuffle:'M3 6h2c6 0 8 12 14 12h2m-3-3 3 3-3 3M3 18h2c2 0 3.5-1.4 5-3.5M14 9.5c1.6-2 3-3.5 5-3.5h2m-3-3 3 3-3 3',
-    mirror:'M12 2v20M9 4 2 19h7ZM15 4l7 15h-7Z',
     swap:'M3 8h18l-5-5M21 16H3l5 5',
     fit:'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6',
     minus:'M4 12h16',
     person:'M5 20a7 7 0 0 1 14 0M16 7a4 4 0 1 0-8 0 4 4 0 1 0 8 0Z',
-    event:'M7 2v5M17 2v5M3 10h18M3 5h18v16H3zM8 15h2M14 15h2',
-    stars:'M10 3Q11 11 18 12Q11 13 10 21Q9 13 2 12Q9 11 10 3ZM19 2v6m-3-3h6'
+    event:'M7 2v5M17 2v5M3 10h18M3 5h18v16H3zM8 15h2M14 15h2'
   };
   function glyph(name, n = 19) {
     if (!glyphs[name]) return icon(name, n);
@@ -137,7 +127,6 @@
     const layers = [];
     const data = new Map(), urls = new Map();
     const jobs = { kind: 'job', q:'', state:initial==='due'?'due':'', event:'', person:'' };
-    const ideas = { group:'', q:'', mirror:false };
     let albums = [], ready = false, working = false, modified = false, timer;
     const compare = {photos: [null, null], split: 50, zoom: 1, x: 0, y: 0, expanded: false};
     const top = () => layers[layers.length - 1];
@@ -165,10 +154,10 @@
       (top() || $('.st-base')).inert = false;
       layer.previous?.focus({preventScroll:true});
     }
-    function modal(title, html, cls = '') {
+    function modal(title, html) {
       $('.st-toast').textContent = '';
       const layer = document.createElement('div');
-      layer.className = 'st-layer ' + cls;
+      layer.className = 'st-layer';
       layer.innerHTML = `<div class="st-dialog" role="dialog" aria-modal="true" aria-label="${clean(title)}">
         <div class="st-modal-head"><h2>${clean(title)}</h2>${round('back','关闭','close')}</div>${html}</div>`;
       layer.previous = document.activeElement;
@@ -228,13 +217,9 @@
       updateCompare = null;
       shell.classList.toggle('st-expanded',compare.expanded);
       shell.querySelectorAll('.st-tabs button').forEach(b => b.setAttribute('aria-pressed',String(b.dataset.key === tab)));
-      pane.innerHTML = tab === 'jobs' ? jobView() : tab === 'ideas' ? ideasView() : compareView();
+      pane.innerHTML = tab === 'jobs' ? jobView() : compareView();
       if (tab === 'compare' && compare.photos.every(Boolean)) wireCompare();
       scroll.scrollTop = reset ? 0 : y;
-    }
-    function refreshList() {
-      const list = $('.st-results');
-      if (list) list.innerHTML = tab === 'jobs' ? jobList() : ideaList();
     }
 
     // Plan, contact and shoot records refer to one another by ID.
@@ -291,7 +276,7 @@
       }
       if (kind==='event') list.sort((a,b) => Number(iso(a.date)<today())-Number(iso(b.date)<today()) || iso(a.date).localeCompare(iso(b.date)));
       if (q.trim()) list = list.filter(a =>
-        [a.name,a.contact,a.role,a.title,a.notes,a.location,a.files,a.date,rec(a.event).name,personName(a),rec(a.person).contact]
+        [a.name,a.contact,a.role,a.notes,a.location,a.files,a.date,rec(a.event).name,personName(a),rec(a.person).contact]
         .join(' ').toLowerCase().includes(q.trim().toLowerCase()));
       if (!list.length) {
         if (all(kind).length) return empty('没有符合条件的记录', button('unfilter','清除筛选'));
@@ -328,9 +313,9 @@
 
     function attachControl(item) {
       return `<div class="st-attachment"><label class="st-upload">
-        <input type="file" data-file accept="image/*" aria-label="${item.type === 'idea' ? '参考图片' : '现场识别照'}">
+        <input type="file" data-file accept="image/*" aria-label="现场识别照">
         <span data-preview>${source(item.id) ? `<img src="${source(item.id)}" alt="">` : glyph('camera',26)}</span>
-        ${item.type==='idea'?'导入参考图片':'选择现场识别照'}
+        选择现场识别照
       </label>${button('remove-preview','移除',null,'','st-link')}</div>`;
     }
     function jobFields(item) {
@@ -369,12 +354,9 @@
     }
     function edit(type, item = {}) {
       const title = item.id ? '编辑' : '新增';
-      const label = {job:'拍摄记录',event:'漫展计划',person:'Coser',idea:'灵感'}[type];
-      const fields = type === 'job' ? jobFields({...item,type}) : type==='idea' ?
-        attachControl({...item,type}) + prompt('灵感标题','title',item.title,'maxlength="50" required') +
-        select('分类','group',groups,item.group) + note('动作提示','action',item.action) +
-        note('构图建议','composition',item.composition) :
-        type === 'person' ? attachControl({...item,type}) + prompt('Coser 昵称','name',item.name,'maxlength="50" required') +
+      const label = {job:'拍摄记录',event:'漫展计划',person:'Coser'}[type];
+      const fields = type === 'job' ? jobFields(item) :
+        type === 'person' ? attachControl(item) + prompt('Coser 昵称','name',item.name,'maxlength="50" required') +
         prompt('联系方式','contact',item.contact,'maxlength="120"') +
         prompt('常出角色','role',item.role,'maxlength="100"') +
         note('备注','notes',item.notes,'称呼、妆造偏好或沟通事项') :
@@ -404,9 +386,6 @@
           clear(); remove = false; reset.hidden = false;
           fileURL = URL.createObjectURL(file.files[0]);
           form.querySelector('[data-preview]').innerHTML = `<img src="${fileURL}" alt="">`;
-          if (type==='idea' && !form.elements.title.value) {
-            form.elements.title.value = file.files[0].name.replace(/\.[^.]+$/,'').slice(0,50);
-          }
         };
       }
       if (type === 'job') {
@@ -444,7 +423,7 @@
           const v = Object.fromEntries([...new FormData(form)].map(([k,s])=>[k,String(s).trim()]));
           const row = {...v,type,id:item.id || uid(type),updated:Date.now()};
           const changes = [row], removed = [];
-          if (type === 'idea' ? !v.title : !v.name && (!v.person || v.person === 'nickname')) throw new Error('请填写名称');
+          if (!v.name && (!v.person || v.person === 'nickname')) throw new Error('请填写名称');
           if (type === 'job') {
             if (row.due && row.due < row.date) throw new Error('返片日期不能早于拍摄日期');
             if (row.person === 'nickname') {
@@ -459,39 +438,26 @@
             if (returned(row)) row.sent = iso(item.sent)||today();
           }
           if (file?.files.length) {
-            const blob = await previewBlob(file.files[0],type==='idea'?2000:1080);
+            const blob = await previewBlob(file.files[0],1080);
             changes.push({id:'image-'+row.id,blob});
           } else if (remove) removed.push('image-'+row.id);
-          if (type==='idea' && !file?.files.length && (remove || !source(item.id))) throw new Error('请选择参考图片');
           await commit(changes,removed);
           pop();
-          if (type==='idea') {
-            if (top()) pop();
-            ideas.group=''; ideas.q='';
-          } else {
-            jobs.kind=type; jobs.q=''; jobs.state='';
-            if (jobs.person !== row.person) jobs.person='';
-            if (jobs.event !== row.event) jobs.event='';
-          }
+          jobs.kind=type; jobs.q=''; jobs.state='';
+          if (jobs.person !== row.person) jobs.person='';
+          if (jobs.event !== row.event) jobs.event='';
           render(true);
           toast('已保存' + label);
         });
       };
     }
 
-
     function erase(item) {
       const linked = all('job').filter(job=>job[item.type]===item.id);
       const subtitle = linked.length ? `将保留关联的 ${linked.length} 组拍摄记录。${item.type==='person'?'原昵称将随记录保留。':''}` : '';
-      confirm('确认删除', `删除「${item.name || item.title || item.role || personName(item)}」？${subtitle}工作台中的这项删除无法撤销。`, '删除', async () => {
+      confirm('确认删除', `删除「${item.name || item.role || personName(item)}」？${subtitle}工作台中的这项删除无法撤销。`, '删除', async () => {
         const changes = linked.map(j=>item.type==='person' ?
           {...j,person:'',nickname:personName(j)} : {...j,event:''});
-        if (item.type==='idea') {
-          const next = flags();
-          next.favorites = next.favorites.filter(id=>id!==item.id);
-          next.done = next.done.filter(id=>id!==item.id);
-          changes.push(next);
-        }
         await commit(changes,[item.id,'image-'+item.id]);
         while (top()) pop();
         if (jobs.event===item.id) jobs.event='';
@@ -510,154 +476,6 @@
       layer.job = job;
     }
 
-    // Inspiration and checklist
-    function flags() {
-      const state = rec('idea-state');
-      const ids = v => Array.isArray(v) ? v.filter(id=>typeof id === 'string') : [];
-      return {id:'idea-state',type:'flags',favorites:ids(state.favorites),done:ids(state.done)};
-    }
-    let built = window.classicPoses;
-    try {
-      const useSamples = JSON.parse(localStorage.getItem('gy:profile'))?.samples !== false;
-      const order = JSON.parse(localStorage.getItem('gy:sampleOrder'));
-      built = window.classicPoses.filter(i => {
-        if (!i.art) return true;
-        const visible = order?.[i.art.slice(0,2)];
-        return useSamples && (!Array.isArray(visible) || visible.includes(i.art));
-      });
-    } catch { /* Default to the bundled examples. */ }
-    const cards = [];
-    for (let i=0;i<Math.max(built.length/2,guides.length/groups.length);i++) {
-      cards.push(...built.slice(i*2,i*2+2), ...guides.slice(i*groups.length,(i+1)*groups.length));
-    }
-    const catalog = () => [...rows('idea'), ...cards];
-    const byId = id => catalog().find(item=>item.id===id);
-    function posePicture(item, large=false) {
-      if (item.type==='idea') {
-        return source(item.id) ? `<img src="${source(item.id)}" alt="${clean(item.title)}" loading="lazy">` : '图片缺失';
-      }
-      if (item.people) {
-        if (large) return window.poseArt(item);
-        // Keep the grid light. Reuse one lazy thumbnail per drawing until the
-        // studio closes, also when marking a card or editing the search query.
-        if (!urls.has(item.id)) {
-          const blob = new Blob([window.poseArt(item)],{type:'image/svg+xml'});
-          urls.set(item.id,URL.createObjectURL(blob));
-        }
-        return `<img class="st-study" src="${urls.get(item.id)}" alt="" loading="lazy">`;
-      }
-      return `<img src="assets/photos/${item.art}.webp" alt="${item.title}" loading="lazy">`;
-    }
-    function filteredIdeas() {
-      const state = flags(), query = ideas.q.trim().toLowerCase();
-      return catalog().filter(i => ([i.title,i.group,i.composition,i.action,i.cue].join(' ').toLowerCase().includes(query)) &&
-        (!ideas.group || ideas.group === i.group || (ideas.group==='mine' && i.type==='idea') ||
-        (ideas.group==='guides' && guides.includes(i)) ||
-        (ideas.group==='like' && state.favorites.includes(i.id)) ||
-        (ideas.group==='done' && state.done.includes(i.id)) ||
-        (ideas.group==='todo' && !state.done.includes(i.id))));
-    }
-    function ideasView() {
-      const list = catalog(), done = flags().done;
-      const count = list.filter(i=>done.includes(i.id)).length;
-      const tabs = [['','全部'],['guides',`新动作 ${guides.length}`],['mine','我的参考'],['like','收藏'],...groups.map(g=>[g,g]),['todo','未完成'],['done','已完成']];
-      return `<div class="st-row st-intro"><div><div class="st-kicker">${glyph('stars',16)} POSING GUIDE</div><h1>动作灵感</h1></div>
-        <div class="st-buttons">${button('random','随机','shuffle')}${button('create','导入参考','add','idea','primary')}</div></div>
-        <div class="st-idea-toolbar">${search(ideas.q,'搜动作、口令或构图')}
-          <div class="st-progress"><progress value="${count}" max="${list.length || 1}"></progress>
-          ${button('checklist',`已拍 ${count} / ${list.length}`,'check','','st-link')}</div>
-        </div>
-        <div class="st-cats">${tabs.map(([id,label])=>`<button data-st="group" data-key="${id}" aria-pressed="${ideas.group===id}">${label}</button>`).join('')}</div>
-        <div class="st-results">${ideaList()}</div>`;
-    }
-    function ideaList() {
-      const {favorites,done} = flags();
-      const list = filteredIdeas();
-      if (!list.length) {
-        if (ideas.group==='mine' && !ideas.q) return empty('导入自己的参考图片，添加动作和构图笔记。');
-        return empty('当前没有符合条件的动作',button('all-ideas','查看全部'));
-      }
-      return `<div class="st-idea-grid">${list.map(i=>
-        `<article class="st-idea">
-          <button data-st="pose" data-key="${clean(i.id)}"><span class="st-art" data-guide="${i.people?clean(i.group):''}">${posePicture(i)}</span>
-            <strong>${clean(i.title)}</strong><small>${clean(i.group)}${done.includes(i.id)?' · 已拍摄':''}</small></button>
-          ${round('favorite',favorites.includes(i.id)?'取消收藏':'收藏动作','heart',i.id,favorites.includes(i.id))}
-          ${round('done',done.includes(i.id)?'取消已拍':'标为已拍','check',i.id,done.includes(i.id))}
-        </article>`).join('')}</div>`;
-    }
-    function pose(id) {
-      const item = byId(id);
-      if (!item) return;
-      const state = flags(), liked = state.favorites.includes(id), done = state.done.includes(id);
-      const list = filteredIdeas(), index = list.indexOf(item);
-      const position = index<0 ? top()?.position ?? 0 : index;
-      if (top()?.classList.contains('st-pose')) pop();
-      const layer = modal(item.title, `<div class="st-pose-body">
-        <div class="st-art ${ideas.mirror?'st-mirrored':''}" data-guide="${item.people?clean(item.group):''}">${posePicture(item,true)}</div>
-        <div class="st-guidance">
-          <div class="st-row"><span class="st-stage">${clean(item.group)}</span>
-            <div class="st-buttons">
-              ${item.type==='idea'?round('edit','编辑参考','edit',id):''}
-              ${round('next-pose','随机换一个','shuffle',id)}
-              ${round('mirror','镜像参考','mirror',id,ideas.mirror)}
-              ${round('favorite',liked?'取消收藏':'收藏动作','heart',id,liked)}
-            </div>
-          </div>
-          ${item.cue?`<div class="st-cue"><strong>现场口令</strong><p>${clean(item.cue)}</p></div>`:''}
-          ${item.action?`<h3>动作提示</h3><p>${clean(item.action)}</p>`:''}
-          ${item.composition?`<h3>构图建议</h3><p>${clean(item.composition)}</p>`:''}
-        </div>
-        </div><div class="st-foot st-pose-foot">
-          <div class="st-pager">
-            ${round('previous','上一个动作','right',id)}
-            <span>${index<0?'已移出':`${index+1} / ${list.length}`}</span>
-            ${round('following','下一个动作','right',id)}
-          </div>
-          ${button('done',done?'撤销已拍':'标为已拍','check',id,done?'soft':'primary')}
-        </div>`,'st-pose');
-      layer.item = item;
-      layer.position = position;
-      for (const b of layer.querySelectorAll('.st-pager button,[data-st=next-pose]')) {
-        b.disabled = list.length <= (index<0 ? 0 : 1);
-      }
-    }
-    function stepPose(delta) {
-      const layer=top(), list=filteredIdeas();
-      if (!list.length) return;
-      // A checkmark can remove the current card from the unfinished filter.
-      // In that case the next card has moved into this very slot.
-      const index=list.indexOf(layer.item);
-      const slot=index<0 ? layer.position+Math.min(delta,0) : index+delta;
-      pose(list[(slot+list.length)%list.length].id);
-    }
-    async function toggleFlag(key,id) {
-      const state = flags(), list = state[key];
-      if (list.includes(id)) list.splice(list.indexOf(id),1);
-      else list.push(id);
-      await commit([state]);
-      const scrollX = $('.st-cats').scrollLeft;
-      render();
-      $('.st-cats').scrollLeft = scrollX;
-      if (top()) {
-        const y=$('.st-pose-body').scrollTop;
-        pose(id);
-        $('.st-pose-body').scrollTop=y;
-      }
-    }
-    function randomPose(skip) {
-      let list = filteredIdeas();
-      if (list.length>1) list = list.filter(i=>i.id!==skip);
-      if (!list.length) return toast('当前筛选没有其他动作');
-      pose(list[Math.floor(Math.random()*list.length)].id);
-    }
-    function checklist() {
-      const state = flags(), list = catalog().filter(i=>state.done.includes(i.id));
-      modal('已拍清单', `<div class="st-summary">
-        ${list.length?list.map(i=>`<div class="st-row">${glyph('check')}<span>${clean(i.title)}</span> <small>${clean(i.group)}</small></div>`).join(''):'在参考图上点勾，把拍过的动作加入清单。'}
-        </div>${list.length ? `<div class="st-foot">${button('reset','重置清单','trash')}</div>`:''}`);
-    }
-
-
     // Comparison is deliberately temporary. Neither photo is published or persisted here.
     function clearPair() {
       compare.photos.forEach(photo => { if (photo) URL.revokeObjectURL(photo.url); });
@@ -665,7 +483,7 @@
       compare.expanded = false;
     }
     async function setPhoto(side, blob, name) {
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(await library.preview(blob));
       const image = new Image();
       try {
         image.src = url;
@@ -692,7 +510,7 @@
       return compare.photos.map((photo,i)=>{
         const label = i?'成片':'原片';
         return `<div class="st-slot">
-          <label class="st-upload"><input type="file" data-side="${i}" accept="image/*" aria-label="选择${label}">
+          <label class="st-upload"><input type="file" data-side="${i}" accept="${library.accept}" aria-label="选择${label}">
             ${photo?`<img src="${photo.url}" alt="">`:glyph('upload',24)}
             <span><b>${label}</b><small>${photo ? clean(photo.name) : '从设备选择'}</small></span>
           </label>
@@ -797,20 +615,14 @@
       Object.assign(jobs,{kind,q:'',state:'',person:'',event:''},extras);
       render(true);
     }
-    function drawGroup(key) {
-      ideas.group = key;
-      const x = $('.st-cats').scrollLeft;
-      render();
-      $('.st-cats').scrollLeft = x;
-    }
     function onResize() {
       if (tab==='compare' && compare.photos.every(Boolean) && updateCompare) updateCompare();
     }
     window.addEventListener('resize',onResize);
     shell.addEventListener('input', event => {
       if (!event.target.hasAttribute('data-find')) return;
-      (tab==='jobs'?jobs:ideas).q = event.target.value;
-      refreshList();
+      jobs.q = event.target.value;
+      $('.st-results').innerHTML = jobList();
     });
     shell.addEventListener('change', event => {
       const field = event.target;
@@ -857,25 +669,6 @@
           task(async()=>{ await commit([update]); pop(); render(); toast('已更新为' + key); });
           break;
         }
-        case 'group': drawGroup(key); break;
-        case 'all-ideas': ideas.q=''; drawGroup(''); break;
-        case 'pose': ideas.mirror=false; pose(key); break;
-        case 'mirror': {
-          ideas.mirror=!ideas.mirror;
-          top().querySelector('.st-art').classList.toggle('st-mirrored',ideas.mirror);
-          control.setAttribute('aria-pressed',String(ideas.mirror));
-          break;
-        }
-        case 'random': randomPose(); break;
-        case 'next-pose': randomPose(key); break;
-        case 'previous': stepPose(-1); break;
-        case 'following': stepPose(1); break;
-        case 'favorite': case 'done': task(()=>toggleFlag(action==='done'?'done':'favorites',key)); break;
-        case 'checklist': checklist(); break;
-        case 'reset': confirm('重置已拍清单','清除所有动作的已拍标记？收藏与参考图片会保留。','重置',async()=>{
-          await commit([{...flags(),done:[]}]);
-          pop(); pop(); render(); toast('清单已重置');
-        }); break;
         case 'choose': choosePhoto(+key); break;
         case 'pick': {
           const photo = albums.flatMap(a=>a.photos).find(p=>p.id===key);
@@ -897,9 +690,8 @@
       albums = available;
       for (const item of items) {
         if (!item || typeof item.id!=='string') continue;
-        if (/^image-(person|job|idea)-[a-f0-9]{32}$/.test(item.id) && item.blob instanceof Blob) data.set(item.id,item);
-        else if (item.id==='idea-state' && item.type==='flags') data.set(item.id,item);
-        else if (/^(person|event|job|idea)-[a-f0-9]{32}$/.test(item.id) && item.id.startsWith(item.type+'-')) data.set(item.id,item);
+        if (/^image-(person|job)-[a-f0-9]{32}$/.test(item.id) && item.blob instanceof Blob) data.set(item.id,item);
+        else if (/^(person|event|job)-[a-f0-9]{32}$/.test(item.id) && item.id.startsWith(item.type+'-')) data.set(item.id,item);
       }
       ready=true; render(true);
     }).catch(error=>{

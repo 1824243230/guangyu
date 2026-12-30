@@ -23,8 +23,8 @@ float grain(unsigned x, unsigned y) {
 // so grain and halftone dots stay aligned across tile boundaries.
 extern "C" int creative(uint8_t* rgba, int w, int h, int kind, int x0, int y0, int edge) {
   if (!rgba || w<1 || h<1 || w>768 || h>768 || x0<0 || y0<0 ||
-      x0>3200 || y0>3200 || edge<1 || edge>3200) return 1;
-  const float s = std::max(.48f, edge/1080.f);
+      edge<1 || x0>=edge || y0>=edge) return 1;
+  const float s = std::clamp(edge/1080.f,.48f,12.f);
   const int n = w*h;
   char cmd[160];
   switch (kind) {
@@ -98,7 +98,7 @@ extern "C" int creative(uint8_t* rgba, int w, int h, int kind, int x0, int y0, i
         const float value=246-pencil*225+grain(X,Y)*(6+pencil*17);
         r=value+5; g=value+3; bl=value;
       } else if (kind==3) {
-        const float u=(X+Y)%pitch/float(pitch)-.5f, v=(X-Y+3200*pitch)%pitch/float(pitch)-.5f;
+        const float u=(X+Y)%pitch/float(pitch)-.5f, v=((X-Y)%pitch+pitch)%pitch/float(pitch)-.5f;
         const float dots=sat((u*u+v*v-(1-l/255)*.34f)*pitch*2+.5f);
         const float t=sat((l-29)/58)*(.16f+.84f*dots);
         r=31+223*t; g=24+223*t; bl=55+181*t;

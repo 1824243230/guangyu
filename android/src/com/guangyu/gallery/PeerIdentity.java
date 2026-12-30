@@ -40,7 +40,7 @@ final class PeerIdentity extends X509ExtendedKeyManager {
                     // Conscrypt may supply pre-hashed input for TLS signatures.
                     .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256,
                             KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
-                    .setCertificateSubject(new X500Principal("CN=Guangyu Local Transfer"))
+                    .setCertificateSubject(new X500Principal("CN=Guangyu Light"))
                     .setCertificateNotBefore(new Date(0))
                     .setCertificateNotAfter(new Date(System.currentTimeMillis() + 20L * 366 * 86400000))
                     .build());
@@ -56,7 +56,7 @@ final class PeerIdentity extends X509ExtendedKeyManager {
     }
 
     static String fingerprint() throws Exception {
-        return PeerLink.fingerprint(load().certificate);
+        return LightTls.fingerprint(load().certificate);
     }
 
     @Override public String chooseServerAlias(String type, Principal[] issuers, Socket socket) {

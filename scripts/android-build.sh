@@ -31,9 +31,9 @@ if [[ -f tests/CardPngTest.java ]]; then
 fi
 cp -R android/res/. "$work/res"
 src=android/src/com/guangyu/gallery
-javac --release 8 -encoding UTF-8 -d "$work/test" "$src"/{LanAddress,CameraFtp,PeerLink,LightLink,TransferInbox,PtpLink,NikonCamera,NikonPhoto,PhotoDraft,JpegDraft}.java \
-  tests/{LanAddress,CameraFtp,PeerLink,LightLink,TransferInbox,TransferFlow,PtpLink,NikonCamera,NikonPhoto,JpegDraft}Test.java
-for suite in LanAddress CameraFtp PeerLink LightLink TransferInbox TransferFlow PtpLink NikonCamera NikonPhoto JpegDraft; do
+javac --release 8 -encoding UTF-8 -d "$work/test" "$src"/{LanAddress,LightTls,LightLink,PhotoDraft,JpegDraft}.java \
+  tests/{LanAddress,LightLink,JpegDraft}Test.java
+for suite in LanAddress LightLink JpegDraft; do
   java -ea -Djava.awt.headless=true -cp "$work/test" "com.guangyu.gallery.${suite}Test"
 done
 cp "$web/assets/icon.png" "$work/res/drawable-nodpi/icon.png"
@@ -73,10 +73,10 @@ fi
 "$TOOLS/apksigner" verify --verbose --print-certs "$work/Guangyu.apk"
 "$TOOLS/aapt2" dump badging "$work/Guangyu.apk" | grep -E '^(package|minSdkVersion|targetSdkVersion|application-label|launchable-activity):'
 "$TOOLS/aapt2" dump permissions "$work/Guangyu.apk" > "$work/permissions"
-if ! diff -u <(printf "uses-permission: name='android.permission.%s'\n" ACCESS_NETWORK_STATE INTERNET) \
+if ! diff -u <(printf "uses-permission: name='android.permission.%s'\n" INTERNET) \
     <(grep 'uses-permission' "$work/permissions" | LC_ALL=C sort); then
   cat "$work/permissions" >&2
-  echo 'Expected only network and network-state permissions.' >&2
+  echo 'Expected only the network permission for lighting control.' >&2
   exit 1
 fi
 unzip -tqq "$work/Guangyu.apk"

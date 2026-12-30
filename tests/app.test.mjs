@@ -60,6 +60,20 @@ async function openApp(t, mobile = false) {
   return { page, start, click, text, count, attr, fill, upload, submit, go, back };
 }
 
+test('Home shortcuts fit one row on narrow phones and tablets', async t => {
+  const { page } = await openApp(t, true);
+  for (const width of [320,390,721,1280]) {
+    await page.setViewport({width,height:800,hasTouch:true,isMobile:true});
+    const tools = await page.$$eval('.quick-tools button', buttons => buttons.map(button => {
+      const {top,left,right,width} = button.getBoundingClientRect();
+      return {action:button.dataset.action,top,fits:width>0 && left>=0 && right<=innerWidth &&
+        button.scrollWidth<=button.clientWidth+1};
+    }));
+    assert.deepEqual(tools.map(tool=>tool.action), ['exhibit','curate','jobs','light','compare']);
+    assert.ok(tools.every(tool=>tool.fits && tool.top===tools[0].top),width+'px');
+  }
+});
+
 test('Gallery filters, date sort, album and viewer favorites, Android back', async t => {
   const { page, click, text, count, attr, go, back, start } = await openApp(t);
   await back(false);
@@ -834,3 +848,114 @@ for (const [name, path, input, draft] of [
     assert.equal(await page.$('dialog[open] ' + input),null);
   });
 }
+
+test('Unexpected stored lists cannot block startup or discard valid favorites and profile fields',async t=>{
+  const {page,start,text,go,attr}=await openApp(t);
+  await page.evaluate(()=>{
+    localStorage['gy:likes']='{"bad":true}';
+    localStorage['gy:profile']=JSON.stringify({name:'夏日',intro:[],samples:true});
+    localStorage['gy:albumOrder']='"old"';
+    localStorage['gy:picks']='[null,{}]';
+  });
+  await start();
+  assert.equal(await text('.hero h1'),'夏日');
+  assert.ok(await text('.hero p'));
+  await go('albums');
+  assert.equal(await attr('.open-album','data-album'),'p1');
+  await page.evaluate(()=>{
+    localStorage['gy:likes']='[null,"s1",{}]';
+    localStorage['gy:albumOrder']='["s1",null,"p1","p4","p2","s2","p3","s4","s3"]';
+    localStorage['gy:picks']='"old"';
+  });
+  await start();
+  assert.equal(await attr('.open-album','data-album'),'s1');
+  await go('likes');
+  assert.equal(await attr('.open-album','data-album'),'s1');
+});
+
+test('A missing thumbnail is rebuilt from its original, unavailable media cannot hide other albums',async t=>{
+  const {page,start,click,upload,submit,go,count,attr}=await openApp(t,true);
+  await click('.import');
+  await upload('p1-1.webp','s1-1.webp');
+  await submit();
+  await click('.import');
+  await upload('p2-1.webp');
+  await submit();
+  const [album,bad,ok,bytes]=await page.evaluate(async()=>{
+    const [,a]=await library.load();
+    const [bad,ok]=a.photos.map(p=>p.id);
+    const original=await library.full(ok);
+    await new Promise((resolve,reject)=>{
+      const open=indexedDB.open('guangyu-library');
+      open.onsuccess=()=>{
+        const tx=open.result.transaction(['albums','originals'],'readwrite');
+        const store=tx.objectStore('albums'),get=store.get(a.id);
+        get.onsuccess=()=>{
+          delete get.result.photos[0].thumb;
+          get.result.photos[1].thumb=new Blob([]);
+          store.put(get.result);
+          tx.objectStore('originals').delete(bad);
+        };
+        tx.oncomplete=()=>{open.result.close();resolve()};
+        tx.onabort=()=>reject(tx.error);
+      };
+    });
+    return [a.id,bad,ok,original.size];
+  });
+  await start();
+  await go('albums');
+  assert.equal(await count('[data-album^="album-"]'),2);
+  await click('[data-album="'+album+'"]');
+  assert.equal(await count('.photo-card'),2);
+  await page.$$eval('.open-photo img',images=>Promise.all(images.map(image=>image.decode())));
+  assert.match(await attr('[data-photo="1"] img','src'),/^blob:/);
+  assert.equal(await page.evaluate(id=>library.full(id).then(b=>b.size),ok),bytes);
+  await assert.rejects(page.evaluate(id=>library.full(id),bad),/原图不存在/);
+  assert.ok(await page.evaluate(id=>new Promise(resolve=>{
+    const open=indexedDB.open('guangyu-library');
+    open.onsuccess=()=>{
+      const request=open.result.transaction('albums').objectStore('albums').get(id);
+      request.onsuccess=()=>{open.result.close();resolve(request.result.photos[1].thumb?.size>0)};
+    };
+  }),album));
+  await click('[data-action=manage]');
+  await click('[data-cover="'+ok+'"]');
+  await page.waitForFunction(()=>document.querySelector('[data-photo="0"] img').src.startsWith('blob:'));
+});
+
+test('An invalid album record does not prevent opening good albums, trash or backup recovery',async t=>{
+  const {page,start,click,count,upload,submit,go,back,text}=await openApp(t);
+  await click('.import');
+  await upload('p2-1.webp');
+  await submit();
+  await page.evaluate(()=>new Promise((resolve,reject)=>{
+    const open=indexedDB.open('guangyu-library');
+    open.onsuccess=()=>{
+      const tx=open.result.transaction(['albums','trash'],'readwrite');
+      tx.objectStore('albums').put({id:'album-broken',photos:[]});
+      tx.objectStore('albums').put({id:'album-missing'});
+      tx.objectStore('trash').put({id:'trash-invalid',album:null});
+      tx.oncomplete=()=>{open.result.close();resolve()};
+      tx.onabort=()=>reject(tx.error);
+    };
+  }));
+  await start();
+  assert.match(await text('#toast'),/相册资料/);
+  await go('albums');
+  assert.equal(await count('[data-album^="album-"]'),1);
+  await click('[data-album^="album-"]');
+  assert.equal(await count('.open-photo'),1);
+  await click('[data-action=manage]');
+  await click('[data-action=delete]');
+  await submit();
+  await click('.avatar');
+  await click('[data-action=trash]');
+  await page.waitForSelector('[data-restore]');
+  assert.equal(await count('[data-restore]'),1);
+  await click('[data-restore]');
+  await submit();
+  await back();
+  await click('[data-action=backup]');
+  await page.waitForSelector('[data-backup=import]:enabled');
+  assert.equal(await count('[data-backup=export]'),0);
+});

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {globSync} from 'node:fs';
-import {mkdtemp,mkdir,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,readFile,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {homedir,tmpdir} from 'node:os';
 import {join,extname} from 'node:path';
@@ -47,6 +47,8 @@ try {
     const issues=await page.evaluate(()=>[...document.querySelectorAll('.dv-shell,.dv-panel,.dv-side,.dv-stage,.dv-tools,.dv-top,.dv-bar,.dv-work')]
       .filter(n=>n.clientWidth+1<n.scrollWidth || !n.clientHeight).map(n=>n.className));
     assert.deepEqual(issues,[],JSON.stringify(page.viewport()));
+    assert.ok(await page.$eval('[data-tool=bubble]',n=>n.scrollWidth<=n.clientWidth+1),
+      'Bubble label overflows at '+page.viewport().width+'px');
   }
   async function shot(name) {
     await wait(300);
@@ -93,6 +95,61 @@ try {
   assert.equal(await signature(),originalSignature);
   await resize(1280,840);
   console.log('APK • G’MIC 9 distinct effects, thumbnails, comparison and reset passed');
+  await tool('bubble');
+  await action('suggest');
+  await adjust('bubbleSize',55);
+  await adjust('bubbleRim',85);
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.notEqual(await signature(),originalSignature);
+  await shot('tablet-bubble');
+  await resize(393,852);
+  await shot('phone-bubble');
+  // Capture the JPEG at the file chooser boundary. Compare only the pixels
+  // that the filter changed significantly, excluding the untouched portrait.
+  await page.evaluate(()=>{
+    const save=developIO.exportFile;
+    developIO.exportFile=async file=>{
+      developIO.exportFile=save;
+      window.testBokehJPEG=file;
+      return '已导出';
+    };
+  });
+  await action('save');
+  await action('file');
+  await page.waitForFunction(()=>!!window.testBokehJPEG);
+  const example=await page.evaluate(async()=>{
+    const file=window.testBokehJPEG;
+    const bitmap=await createImageBitmap(file);
+    const out=document.createElement('canvas');
+    out.width=bitmap.width;out.height=bitmap.height;
+    out.getContext('2d').drawImage(bitmap,0,0);
+    bitmap.close();
+    const pixels=c=>c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+    const before=pixels(document.querySelector('.dv-original'));
+    const preview=pixels(document.querySelector('.dv-edited'));
+    const result=pixels(out);
+    let changed=0, sourceError=0, previewError=0;
+    for(let i=0;i<result.length;i++) {
+      if(Math.abs(before[i]-preview[i])<35) continue;
+      changed++;
+      sourceError+=Math.abs(before[i]-result[i]);
+      previewError+=Math.abs(preview[i]-result[i]);
+    }
+    const data=await new Promise(resolve=>{
+      const reader=new FileReader();
+      reader.onload=()=>resolve(reader.result.split(',')[1]);
+      reader.readAsDataURL(file);
+    });
+    return {data,changed,sourceError,previewError,type:file.type,width:out.width,height:out.height};
+  });
+  assert.equal(example.type,'image/jpeg');
+  assert.ok(example.changed>500 && example.previewError<example.sourceError*.35);
+  await writeFile('dist/preview/bubble-example.jpg',Buffer.from(example.data,'base64'));
+  console.log('APK • bubble JPEG matches edited light sources at '+example.width+' × '+example.height);
+  await action('section');
+  await page.waitForSelector('[data-do=save]:enabled');
+  assert.equal(await signature(),originalSignature);
+  await resize(1280,840);
   await tool('recipe');
   await click('[data-look="3"]');
   await tool('black');
@@ -110,6 +167,8 @@ try {
   await action('suggest');
   await adjust('x',21);
   await adjust('dispersion',78);
+  await tool('bubble');
+  await action('suggest');
   await tool('color');
   await adjust('temperature',27);
   await click('[data-color=hsl]');
@@ -119,8 +178,12 @@ try {
   await adjust('l',20);
   await resize(844,390);
   await click('[data-color=curve]');
+  await page.$eval('.dv-curve',el=>el.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
   const graph=await (await page.$('.dv-curve')).boundingBox();
+  assert.ok(await page.evaluate(({x,y,width,height})=>
+    !!document.elementFromPoint(x+width*.25,y+height*.85)?.closest('.dv-curve'),graph),'Curve touch target is visible');
   await page.touchscreen.tap(graph.x+graph.width*.25,graph.y+graph.height*.85);
+  await page.waitForSelector('[data-node="1"][aria-pressed=true]');
   await adjust('tone',20);
   await resize(1280,840);
   await shot('tablet-curves');
@@ -143,8 +206,9 @@ try {
   assert.equal(entry.values.lut,'night');
   assert.equal(entry.values.creative,'cel');
   assert.equal(entry.values.x,21);
+  assert.equal(entry.values.bubble,80);
   assert.equal(await page.evaluate(()=>develop.validRecipes(JSON.parse(localStorage['gy:recipes']))),true);
-  console.log('APK • mobile and tablet, curves, HSL, LUT, star, prism and split comparison passed');
+  console.log('APK • mobile and tablet, curves, HSL, LUT, star, bubble bokeh, prism and split comparison passed');
   // Two large generated files in a restricted album. Keep the originals and their
   // display restrictions intact even after applying the preset across both.
   const id=await page.evaluate(async()=>{
@@ -194,7 +258,7 @@ try {
   assert.equal(source.publish,'blocked');
   assert.equal(edited.publish,'blocked');
   assert.deepEqual(source.photos.map(p=>p.slice(0,2)),[[3600,2400],[1000,1500]]);
-  assert.deepEqual(edited.photos.map(p=>p.slice(0,3)),[[3200,2133,'image/jpeg'],[1000,1500,'image/jpeg']]);
+  assert.deepEqual(edited.photos.map(p=>p.slice(0,3)),[[3600,2400,'image/jpeg'],[1000,1500,'image/jpeg']]);
   for (let i=0;i<2;i++) assert.notDeepEqual(source.photos[i].slice(3),edited.photos[i].slice(3));
   await action('back');
   await page.waitForSelector('.dv-shell',{hidden:true});

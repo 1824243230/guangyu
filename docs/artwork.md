@@ -106,12 +106,11 @@ Generate one new premium Japanese anime illustration for an offline photography 
 - 短袖将裸露的上臂限制在袖口附近及以下，袖口条纹随上臂转动。长袖的前后两段在肘部使用相同的弯曲半径，内侧轮廓逐渐淡入褶皱。浴衣额外保留垂坠的袖摆。
 - [八套主题肩臂对比](../dist/preview/shoulders.jpg)使用同一待机时刻。每组左侧为 1.4.6，右侧为 1.4.7。
 
-## 1.4.8 颈肩衔接与动作插画
+## 1.4.8 颈肩衔接
 
 - 在 `torso.js` 中分别沿水手领、浴衣、外套、针织衫、蕾丝领裁出领口，保留冬装的围巾。移除旧版衣身上的固定颈部和单色补片。
 - `neck.js` 将下颌和耳后两个点从头部变换到衣身坐标，按八幅画的视角分别设置颈前、颈后到领口的弧线。在后侧衣袖和衣身之间绘制皮肤，随后用衣领和头发遮住两端。描边、反光、下颌和发梢的投影随姿势变化。夏日和樱花的远侧肩线同步放低。
-- `poses-solo.js`、`poses-scene.js` 各提供 30 组现场指导。`poses-classic.js` 保留 16 张原卡的名称和编号，补充口令并更新 8 张动作图。68 张插画由 `pose-art.js` 用本地 SVG 绘制。每个人物独立标出头、髋、肘、手、膝和脚的位置，配合面向、头部倾角、表情和前后景道具。列表按需加载缩略图，详情使用矢量图，可水平镜像。
-- [夏日与樱花近景](../dist/preview/neck-detail.jpg)和[八套主题对照](../dist/preview/necklines.jpg)在同一待机时刻绘制，每组左为 1.4.7，右为 1.4.8。运行 `node scripts/preview-guides.mjs` 可用同一套动作数据生成[60 组动作与口令](../dist/preview/pose-library.jpg)。
+- [夏日与樱花近景](../dist/preview/neck-detail.jpg)和[八套主题对照](../dist/preview/necklines.jpg)在同一待机时刻绘制，每组左为 1.4.7，右为 1.4.8。
 
 ## 1.4.9 服装轮廓和取景姿态
 

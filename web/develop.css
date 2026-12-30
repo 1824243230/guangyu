@@ -57,8 +57,8 @@
 .dv-bar button {padding:0 14px;white-space:nowrap;touch-action:none}
 .dv-bar [aria-pressed=true] {background:var(--dv-fill)}
 .dv-side {grid-area:side;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr);border-left:1px solid var(--dv-line);background:#151a24}
-.dv-tools {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));padding:13px 11px 12px;border-bottom:1px solid var(--dv-line);background:var(--dv-base);color:var(--dv-sub)}
-.dv-tools button {flex-direction:column;font-size:12px;gap:5px;min-height:61px;position:relative}
+.dv-tools {display:grid;grid-template-columns:repeat(8,minmax(0,1fr));padding:13px 11px 12px;border-bottom:1px solid var(--dv-line);background:var(--dv-base);color:var(--dv-sub)}
+.dv-tools button {padding-inline:0;white-space:nowrap;min-width:0;flex-direction:column;font-size:12px;gap:5px;min-height:61px;position:relative}
 .dv-tools button[aria-pressed=true] {background:var(--dv-fill)}
 .dv-tools button svg:not([width]) {width:23px;height:23px}
 .dv-changed:after {content:'';background:var(--dv-accent);width:5px;height:5px;border-radius:50%;position:absolute;top:9px;right:13%}
@@ -151,6 +151,8 @@
 .dv-card>button {width:100%;border-radius:22px;margin-top:14px;background:#303a4b;min-height:44px}
 .dv-card small {display:block;text-align:center;font-size:12px;margin-top:5px}
 .dv-size {justify-content:space-between;margin:15px 0;gap:8px}
+#dv-output {font-variant-numeric:tabular-nums;color:var(--dv-accent,#8bddff);line-height:1.5}
+.dv-size {flex-wrap:wrap}
 .dv-card input,.dv-card select {background:#101722;border:1px solid #3d4758;padding:10px;border-radius:10px;max-width:100%;min-width:0}
 .dv-card input {margin:12px 0 6px;width:100%;user-select:text;font-size:16px}
 .dv-card :is(.dv-error,[data-do=discard],[data-do=delete]) {color:#ffa0a9}
@@ -215,7 +217,7 @@
   .dv-shell[open] {grid-template-columns:minmax(0,1fr) clamp(280px,41vw,370px)}
   .dv-panel {padding:4px 14px 14px}
   .dv-tools {padding:4px 6px}
-  .dv-tools button {min-height:48px;gap:1px}
+  .dv-tools button {min-height:48px;gap:1px;font-size:11px}
   .dv-heading {margin-bottom:3px}
   .dv-slider {grid-template-columns:6em minmax(0,1fr) 2.8em;gap:6px;font-size:12px;padding:0;min-height:40px}
   .dv-slider input {grid-column:2;grid-row:1}
@@ -233,6 +235,73 @@
   .dv-bar button,.dv-swatch {font-size:11px}
   .dv-bar button {padding:0 4px}
   .dv-tools {padding-inline:4px}
+  .dv-tools button {font-size:11px}
   .dv-filters {column-gap:6px}
   .dv-filters button {font-size:11px}
+}
+
+/* Color tools share space with the photograph on short and narrow displays. */
+.dv-grading .dv-heading,.dv-recipes .dv-heading {margin-bottom:4px}
+.dv-grading .dv-colors,.dv-channels {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:4px 0 8px
+}
+.dv-grading .dv-colors button,.dv-channels button,.dv-wheels [data-zone] {
+  min-width:0;font-size:13px;line-height:1.25;min-height:34px;padding:3px
+}
+.dv-grading .dv-slider,.dv-amount .dv-slider {
+  grid-template-columns:6em minmax(0,1fr) 4em;gap:8px;padding:0;min-height:44px;font-size:13px
+}
+.dv-grading .dv-slider input,.dv-amount .dv-slider input {grid-column:2;grid-row:1;height:42px;min-width:0}
+.dv-grading .dv-slider output,.dv-amount .dv-slider output {grid-column:3;white-space:nowrap}
+.dv-grading p,.dv-amount p {margin:8px 0 0}
+.dv-sampler button {background:#273448;gap:5px;border-radius:10px;padding:0 10px}
+.dv-sampler button[aria-pressed=true] {background:var(--dv-accent);color:#0a2436}
+.dv-sampler button svg:not([width]) {width:16px;height:16px}
+.dv-sampler span {font-size:12px;text-align:right}
+.dv-grading .dv-channels button {background:#202937;gap:5px}
+.dv-channels [data-channel=redCurve],.dv-curve[data-curve=redCurve] {--channel:#ff827d}
+.dv-channels [data-channel=greenCurve],.dv-curve[data-curve=greenCurve] {--channel:#60dba1}
+.dv-channels [data-channel=blueCurve],.dv-curve[data-curve=blueCurve] {--channel:#77acff}
+.dv-channels button:not([data-channel=curve]):before {content:'';width:7px;height:7px;border-radius:50%;background:var(--channel)}
+.dv-grading .dv-channels [aria-pressed=true] {box-shadow:inset 0 0 0 1px var(--channel,var(--dv-accent));color:white}
+.dv-curve svg:not([width]) {stroke:var(--channel,var(--dv-accent))}
+.dv-curve button[aria-pressed=true]:after {background:var(--channel,var(--dv-accent))}
+.dv-grading .dv-curve {margin:18px 12px 11px}
+.dv-wheels {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:7px 1px 3px}
+.dv-wheels>div {display:grid;justify-items:center;gap:6px;min-width:0}
+.dv-wheels [data-wheel] {
+  display:block;position:relative;width:100%;max-width:116px;min-height:0;aspect-ratio:1;border-radius:50%;
+  background:radial-gradient(closest-side,#adb2bd,transparent),conic-gradient(from 90deg,#ff5151,#ed4dea,#5956ff,#32deee,#49eb61,#fff15c,#ff5151);
+  touch-action:none;cursor:crosshair;box-shadow:inset 0 0 0 1px #ffffff1f,0 3px 9px #0003
+}
+.dv-wheels [data-wheel]:before {
+  content:'';position:absolute;inset:0;border-radius:50%;pointer-events:none;
+  background:linear-gradient(90deg,transparent 49.4%,#13171f40 50%,transparent 50.6%),
+    linear-gradient(transparent 49.4%,#13171f40 50%,transparent 50.6%),
+    radial-gradient(closest-side,transparent 48%,#17181f42 50%,transparent 52%)
+}
+.dv-wheels [data-wheel][aria-pressed=true] {outline:1px solid var(--dv-accent);outline-offset:3px}
+.dv-wheels i {position:absolute;left:var(--wx);top:var(--wy);transform:translate(-50%,-50%);width:13px;height:13px;
+  border:2px solid white;border-radius:50%;box-shadow:0 0 0 1px #161719b0,0 1px 6px #1118;pointer-events:none}
+.dv-wheels [data-zone] {width:100%;color:var(--dv-sub)}
+.dv-wheels [data-zone][aria-pressed=true] {background:var(--dv-fill);color:var(--dv-accent)}
+.dv-grade-sliders [data-field$=Hue] {--track:linear-gradient(to right,#f55,#ff5,#5f5,#5ff,#66f,#f5f,#f55)}
+.dv-recipes .dv-looks {grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 8px;margin:6px 2px 12px}
+.dv-recipes .dv-swatch {gap:5px;line-height:1.4;color:#ced4e3}
+.dv-recipes .dv-swatch[aria-pressed=true] {font-weight:650;color:var(--dv-accent)}
+.dv-recipes .dv-swatch canvas {aspect-ratio:1.26}
+.dv-amount {background:#202937;padding:3px 12px 10px;border-radius:14px;margin:0 0 14px}
+.dv-amount p {font-size:12px;margin-top:0}
+.dv-amount .dv-slider {grid-template-columns:auto minmax(0,1fr) 3em}
+@media(max-width:1100px) and (orientation:portrait), (max-width:940px), (max-height:640px) {
+  .dv-recipes .dv-looks {gap:8px 7px}
+  .dv-recipes .dv-swatch canvas {aspect-ratio:1.5;max-height:94px}
+  .dv-grading .dv-slider,.dv-amount .dv-slider {min-height:40px}
+  .dv-grading .dv-colors button,.dv-channels button,.dv-wheels [data-zone] {min-height:32px;font-size:12px}
+  .dv-grading .dv-curve {height:110px}
+}
+@media(max-width:360px),(orientation:landscape) and (max-height:440px) {
+  .dv-grading .dv-slider {grid-template-columns:6em minmax(0,1fr) 4em;gap:4px;font-size:12px}
+  .dv-grading .dv-slider output {font-size:12px}
+  .dv-recipes .dv-swatch {font-size:11px}
 }

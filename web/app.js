@@ -4,7 +4,7 @@
   const $ = selector => document.querySelector(selector);
   const main = $('#main');
   const sheet = $('#sheet');
-  const version = '1.7.6';
+  const version = '1.10.1';
   const nav = [
     ['home', '首页', 'home'], ['albums', '作品集', 'album'], ['categories', '分类', 'grid'],
     ['likes', '收藏', 'heart'], ['studio', '工作台', 'studio']
@@ -44,14 +44,31 @@
     catch { toast('无法保存更改，仅在本次打开时有效'); }
   }
 
-  const profile = read('profile', { name: '光影手记', intro: '在光与影之间，收藏每一份心动。', samples: true });
-  const likes = new Set(read('likes', []));
+  // Older or interrupted saves may still be valid JSON with a different
+  // shape. Keep usable entries without rewriting the user's settings on boot.
+  const storedList = key => {
+    const value = read(key, []);
+    return Array.isArray(value) ? value : [];
+  };
+  const string = value => typeof value === 'string';
+  const savedProfile = read('profile', {});
+  const profile = {
+    name: string(savedProfile.name) ? savedProfile.name : '光影手记',
+    intro: string(savedProfile.intro) ? savedProfile.intro : '在光与影之间，收藏每一份心动。',
+    samples: savedProfile.samples !== false
+  };
+  const likes = new Set(storedList('likes').filter(string));
   const userAlbums = [];
   const initialLayout = read('layout','grid');
   let layout = Object.keys(layouts).includes(initialLayout) ? initialLayout : 'grid';
-  let picks = read('picks',[]);
-  let albumOrder = read('albumOrder',[]);
+  let picks = storedList('picks').filter(p => string(p?.id)).map(p => ({
+    id:p.id, title:string(p.title) ? p.title : '', caption:string(p.caption) ? p.caption : ''
+  }));
+  let albumOrder = storedList('albumOrder').filter(string);
   let wallpaper = read('backdrop',null);
+  if (wallpaper && (!string(wallpaper.src) || !['x','y','brightness','blur'].every(k=>Number.isFinite(wallpaper[k])))) {
+    wallpaper = null;
+  }
   let guard = read('guard',null);
   let locked = !!guard;
   let trashEntries = [];
@@ -165,7 +182,7 @@
     if (window.photoExport?.back()) return true;
     if (window.lightRoom?.back()) return true;
     if (window.develop?.back()) return true;
-    if (window.wireless?.back() || window.backup?.back() || window.studio?.back() || window.showcase?.back()) return true;
+    if (window.backup?.back() || window.studio?.back() || window.showcase?.back()) return true;
     if (photoCard.back()) return true;
     if (window.viewer?.back()) return true;
     if (sheet.open) { closeSheet(); return true; }
@@ -310,6 +327,7 @@
       <article class="photo-card">
         <button class="open-photo" data-photo="${index + offset}" aria-label="查看 ${esc(p.name)}">
           <img src="${p.thumb}" loading="lazy" alt="${esc(p.name)}">
+          ${(!page.manage || page.selection) && GYRaw.is(p) ? '<span class="raw-badge">RAW</span>' : ''}
         </button>
         ${page.selection ? `<button class="choose-photo" data-select-photo="${p.id}" aria-label="选择照片" aria-pressed="${page.selection.has(p.id)}"><b>${icon('check',18)}</b></button>` : page.manage ? `
         ${page.canPick ? pickButton(p.id) : ''}
@@ -537,7 +555,7 @@
     const info = photoCard.info?.();
     const quick = [
       ['exhibit','screen','展示模式'],['curate','shine','代表作品'],
-      ['ideas','camera','动作灵感'],['jobs','studio','拍摄记录'],['wireless','wifi','无线传图'],['remote','focus','遥控拍摄'],
+      ['jobs','studio','拍摄记录'],
       ['light','sun','幻彩光室'],['compare','split','原片对比']
     ].map(([key,svg,label])=>`<button data-action="${key}"><i>${icon(svg,22)}</i>${label}</button>`).join('');
     return hero() + `<div class="wrap home">
@@ -624,14 +642,12 @@
       <button data-action="batch">取消</button><button data-action="select-all">${page.selection.size===a.photos.length?'取消全选':'全选'}</button>
       <button data-action="batch-save" ${page.selection.size?'':'disabled'}>${icon('download',17)}保存所选</button>
       <button data-action="batch-edit" ${page.selection.size?'':'disabled'}>${icon('palette',17)}批量修图</button>
-      <button data-action="wireless" ${page.selection.size?'':'disabled'}>${icon('wifi',17)}同步所选</button>
       ${page.canPick?'<button data-action="batch-pick">加入代表作</button>':''}
       <button data-action="batch-delete" class="danger" ${page.selection.size?'':'disabled'}>删除所选（${page.selection.size}）</button></div>` :
       page.manage ? `<div class="manage">
       ${a.example ? '' : `<button data-action="edit">${icon('edit',17)}编辑相册</button>
       <button data-action="append">${icon('add',17)}添加照片</button>
       <button data-action="batch">${icon('check',17)}多选</button>
-      <button data-action="wireless">${icon('wifi',17)}无线传图</button>
       <button data-action="reorder">${icon('sort',17)}排序</button>`}
       <button data-action="save-album">${icon('download',17)}保存整本</button>
       <button data-action="delete" class="danger">${icon('trash',17)}删除相册</button></div>` : '';
@@ -733,7 +749,6 @@
           <span>动效省电模式<small>降低动画帧率和渲染分辨率</small></span><i></i></button>
       </section>
       <section class="settings">
-        <button data-action="wireless"><span>相机与无线传图<small>尼康 Z50II · 索尼 A7M5 · 手机和平板同步</small></span>${icon('wifi',22)}</button>
         <button data-action="light"><span>幻彩光室<small>屏幕补光 · 眼神光 · 双设备遥控</small></span>${icon('sun',22)}</button>
         <button data-action="backup"><span>备份与迁移<small>离线导出、恢复、空间占用与重复照片</small></span>${icon('download',22)}</button>
         <button data-action="trash"><span>回收站<small>找回删除的本地照片和相册</small></span>${icon('history',22)}</button>
@@ -752,7 +767,7 @@
         <span>关于开发者<small>雨夜 · 联系与反馈</small></span>${icon('right',22)}
       </button>
       <div class="notice"><h3>关于光屿</h3>
-        <p>相册默认保存在本机。无线传图仅在手动开启后使用局域网。删除相册不会删除系统原件。卸载应用或清除应用数据会移除本地副本，请保留原片。</p>
+        <p>相册默认保存在本机。删除相册不会删除系统原件。卸载应用或清除应用数据会移除本地副本，请保留原片。</p>
         <p>光屿 · ${version}</p></div></div>`;
   }
   function render() {
@@ -858,9 +873,9 @@
     const camera = navigator.userAgent.includes('GuangyuCapture/1') ?
       `<label class="capture"><input type="file" id="capture" accept="image/*" capture="environment">
         ${icon('camera',21)}拍一张<small>原片也会保存到系统相册</small></label>` : '';
-    const upload = `<label class="upload"><input type="file" id="files" accept="image/*" multiple aria-label="从设备选择照片">
+    const upload = `<label class="upload"><input type="file" id="files" accept="${library.accept}" multiple aria-label="从设备选择照片">
       <span id="upload-preview">${icon('upload',25)}从设备选择照片</span>
-      <small id="upload-note">可以一次选择多张，原图仅保存在本机</small></label>${camera}`;
+      <small id="upload-note">支持多选和 RAW 原片，仅保存在本机</small></label>${camera}`;
     const fields = `<fieldset id="details">
       <label>相册名称<input id="albumTitle" name="title" placeholder="给这组照片起个名字" maxlength="48" value="${esc(album?.title)}" required></label>
       <div class="field-row">
@@ -889,6 +904,7 @@
           tags: distinct(data.get('tags').split(/[\s,，#、]+/).filter(Boolean)), date: data.get('date')
         });
         if (!info.title || !info.category) throw new Error('相册名称和分类不能为空');
+        if (files.some(file => GYRaw.is(file))) $('#submit').textContent = '正在解码 RAW…';
         const saved = await library.save(info, files, progress);
         if (saved.publish!=='public') unpick(saved.photos);
         updateAlbum(saved);
@@ -906,9 +922,17 @@
       if (!e.target.files.length) return;
       releasePreviews();
       files = e.target.id === 'capture' ? files.concat(...e.target.files) : [...e.target.files];
-      sheetURLs = files.slice(0, 5).map(f => URL.createObjectURL(f));
-      $('#upload-preview').innerHTML = sheetURLs.map(url => `<img src="${url}" alt="">`).join('');
-      $('#upload-note').textContent = `已选 ${files.length} 张照片，轻点重新选择`;
+      // Decode RAW sequentially on confirmation. A provider can return a large
+      // batch, so even the chooser should never start concurrent RAW decodes.
+      $('#upload-preview').innerHTML = files.slice(0, 5).map(file => {
+        const ext = GYRaw.extension(file);
+        if (ext) return `<b class="raw-file">${esc(ext.toUpperCase())}</b>`;
+        const url = URL.createObjectURL(file);
+        sheetURLs.push(url);
+        return `<img src="${url}" alt="">`;
+      }).join('');
+      const raw = files.filter(file => GYRaw.is(file)).length;
+      $('#upload-note').textContent = `已选 ${files.length} 张照片${raw ? '，含 ' + raw + ' 张 RAW' : ''}，轻点重新选择`;
       const title = $('#albumTitle');
       if (title && (!title.value || title.value === suggestedTitle)) {
         suggestedTitle = files[0].name.replace(/\.[^.]+$/, '').slice(0, 48);
@@ -1013,7 +1037,7 @@
     const album = page.name === 'detail' && albums().find(a => a.id === page.id);
     try {
       if (d.page==='studio') return window.studio.open('jobs');
-      if (['ideas','jobs','due','compare'].includes(d.action)) return window.studio.open(d.action);
+      if (['jobs','due','compare'].includes(d.action)) return window.studio.open(d.action);
       if (d.action==='light') return window.lightRoom.open();
       if (d.facet) { page.facet=d.facet; return render(); }
       if (d.scope) return navigate('albums',{facet:page.facet,scope:d.scope});
@@ -1058,17 +1082,14 @@
           if (batch.length) editPhotos(batch[0], batch);
           return;
         }
-        case 'remote':
-        case 'wireless': return window.wireless.open({
-          remoteFirst:d.action==='remote',
-          albums:userAlbums, album, selection:page.selection, date:today(), updateAlbum, render,
-          isLiked:id=>likes.has(id), toggleLike, onEdit:editPhotos,
-          view:id=>navigate('detail',{id})
-        });
-        case 'trash':
+        case 'trash': {
+          let damaged=0;
           pending=true;
-          try {trashEntries=await library.trash();} finally {pending=false;}
-          return navigate('trash');
+          try {trashEntries=await library.trash(count=>{damaged=count;});} finally {pending=false;}
+          navigate('trash');
+          if (damaged) toast(damaged+' 条回收站记录无法读取，请检查备份');
+          return;
+        }
         case 'backup': {
           const open=()=>window.backup.open(id=>navigate('detail',{id}));
           return guard ? lockForm(open) : open();
@@ -1156,7 +1177,9 @@
       return;
     }
     try {
-      userAlbums.push(...await library.load());
+      let damaged=0;
+      for (const album of await library.load(count=>{damaged=count;})) userAlbums.push(album);
+      if (damaged) toast(damaged+' 本相册资料无法读取，已保留本机数据，请检查备份');
       // Permission changes and picks use different stores. After an interrupted
       // write or restore, a later grant must not silently revive old selections.
       if (picks.length) {
@@ -1164,7 +1187,7 @@
         const selected = picks.filter(p=>allowed.delete(p.id));
         if (selected.length !== picks.length) {
           picks = selected;
-          write('picks', picks);
+          if (!damaged) write('picks', picks);
         }
       }
     }

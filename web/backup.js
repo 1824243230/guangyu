@@ -159,15 +159,34 @@
       originals:data.originals.map(p => ({id:p.id, blob:ref(p.blob)})),
       studio:data.studio.map(item => item.blob instanceof Blob ? {...item, blob:ref(item.blob)} : item)
     };
-    for (const blob of files) {
-      check(blob instanceof Blob && blob.size, '发现缺失的原图或缩略图，未导出备份。');
-      media.push({type:blob.type, size:blob.size, crc:await checksum(blob)});
-      progress(media.length, files.length);
+    check(files.every(blob => blob instanceof Blob && blob.size), '发现缺失的原图或缩略图，未导出备份。');
+    // Check each image with the same decoder as restore. A checksum calculated
+    // from an already damaged local file would still match on another device.
+    const pictures = [], bindings = [];
+    hydrate(metadata, files, pictures, bindings);
+    const images = files.concat(pictures.filter(Boolean));
+    for (const [i,image] of images.entries()) {
+      try {
+        await checkImage(image);
+      } catch {
+        const binding = bindings[i];
+        let label = binding ? '工作台图片' : '设置中的图片';
+        if (binding?.record.id.startsWith('photo-')) {
+          const albums = [...data.albums, ...data.trash.map(entry=>entry.album)];
+          for (const album of albums) {
+            const photo = album.photos.find(p => p.id === binding.record.id);
+            if (!photo) continue;
+            label = `「${album.title.slice(0,28)}」中「${photo.name.slice(0,48)}」的${binding.property==='thumb'?'缩略图':'原图'}`;
+            break;
+          }
+        }
+        throw new BackupError(label + '损坏或无法解码，未导出备份。');
+      }
+      if (i < files.length) media.push({type:image.type, size:image.size, crc:await checksum(image)});
+      progress(i + 1, images.length);
     }
     const bytes = encoder.encode(JSON.stringify(metadata));
     check(bytes.byteLength <= limit, '相册资料过多，请减少自定义图片后重试。');
-    // Refuse to export an archive that the importer cannot restore.
-    hydrate(metadata, files);
     const header = new Uint8Array(16), view = new DataView(header.buffer);
     header.set(encoder.encode(magic));
     view.setUint32(8, bytes.byteLength, true);
@@ -252,11 +271,17 @@
 
   function hydrate(data, blobs, pictures = [], bindings = []) {
     validatePreferences(data.prefs, pictures);
-    const used = new Set(), photoIds = new Set();
+    const used = new Set(), photoIds = new Map();
     function media(record, property) {
       const index = record[property];
       check(Number.isInteger(index) && index >= 0 && index < blobs.length && !used.has(index));
       check(mediaType(blobs[index].type));
+      if (window.GYRaw) {
+        // The editor chooses its decoder from photo metadata, the viewer from
+        // the original blob. They must agree, including for non-RAW files.
+        const photo = property === 'blob' && photoIds.get(record.id);
+        check(GYRaw.mime(blobs[index]) === (photo ? GYRaw.mime(photo) : ''));
+      }
       used.add(index);
       bindings[index] = {record, property};
     }
@@ -274,10 +299,11 @@
       }
       for (const p of a.photos) {
         check(object(p) && identifier(p.id) && !photoIds.has(p.id) && string(p.name));
+        check(p.type === undefined || mediaType(p.type));
         check([p.width,p.height].every(n => Number.isSafeInteger(n) && n > 0));
         check(!('src' in p) && p.id.startsWith('photo-'));
         media(p, 'thumb');
-        photoIds.add(p.id);
+        photoIds.set(p.id, p);
       }
     }
     data.albums.forEach(album);
@@ -310,6 +336,23 @@
     return data;
   }
 
+  async function checkImage(image) {
+    const inline = string(image);
+    if (!inline && window.GYRaw?.is(image)) {
+      const preview = await GYRaw.decode(image, {preview:true});
+      preview.close?.();
+      return;
+    }
+    const img = new Image(), url = inline ? image : URL.createObjectURL(image);
+    try {
+      img.src = url;
+      await img.decode();
+    } finally {
+      img.removeAttribute('src');
+      if (!inline) URL.revokeObjectURL(url);
+    }
+  }
+
   async function readBackup(file, progress) {
     check(file.size >= 16);
     const header = new DataView(await file.slice(0, 16).arrayBuffer());
@@ -320,7 +363,7 @@
     const bytes = new Uint8Array(await file.slice(16,16 + length).arrayBuffer());
     check(crc32(bytes) === header.getUint32(12, true));
     const data = parseJSON(decoder.decode(bytes));
-    check(object(data) && Number.isSafeInteger(data.created) && data.created > 0 && Array.isArray(data.media));
+    check(object(data) && timestamp(data.created) && data.created > 0 && Array.isArray(data.media));
     let pos = 16 + length;
     const blobs = data.media.map(m => {
       check(object(m) && Number.isSafeInteger(m.size) && m.size > 0 && m.size <= file.size - pos);
@@ -334,9 +377,8 @@
     const result = hydrate(data, blobs, pictures, bindings);
     const images = blobs.concat(pictures.filter(Boolean));
     for (let i = 0; i < images.length; i++) {
-      const inline = string(images[i]);
       let image = images[i];
-      if (!inline) {
+      if (!string(image)) {
         // File slices may still point at the external document after an IDB commit.
         // Own the bytes before replacing any user data or releasing the picker grant.
         const chunks = [];
@@ -344,15 +386,10 @@
         const {record,property} = bindings[i];
         image = record[property] = new Blob(chunks, {type:image.type});
       }
-      const img = new Image(), url = inline ? image : URL.createObjectURL(image);
       try {
-        img.src = url;
-        await img.decode();
+        await checkImage(image);
       } catch {
         throw new BackupError('备份包含损坏或不支持的图片，未更改本机数据。');
-      } finally {
-        img.removeAttribute('src');
-        if (!inline) URL.revokeObjectURL(url);
       }
       progress(i + 1, images.length);
     }
@@ -418,7 +455,7 @@
     const files = new Map(data.originals.map(o => [o.id, o.blob]));
     for (const album of data.albums) for (const photo of album.photos) {
       const file = files.get(photo.id);
-      if (!file?.size) continue;
+      if (!(file instanceof Blob) || !file.size) continue;
       if (!sizes.has(file.size)) sizes.set(file.size, []);
       sizes.get(file.size).push({album, photo, file});
     }
@@ -448,15 +485,23 @@
     return parseFloat((bytes / 1024 ** unit).toFixed(1)) + ' ' + ['B','KB','MB','GB','TB'][unit];
   }
   function storage(data) {
+    const albums = [...data.albums,...data.trash.map(t => t.album)];
+    if (albums.some(a => !Array.isArray(a?.photos) || !a.photos.length || !a.photos.every(object))) {
+      // A broken local index must not hide the only route to a clean restore.
+      return {invalid:true, html:'<p class="bk-warning">本机部分相册资料损坏，无法统计或导出。请先另存仍可打开的原图，再从完整备份恢复。</p>'};
+    }
     const sum = values => values.reduce((x,y) => x + y, 0);
-    const files = new Map(data.originals.map(o => [o.id, o.blob?.size || 0]));
-    const missing = [];
+    const blobSize = blob => blob instanceof Blob ? blob.size : 0;
+    const files = new Map(data.originals.map(o => [o.id, blobSize(o.blob)]));
+    const missing = [], missingThumbs = [];
     function photos(albums, inTrash = false) {
       let bytes = 0;
       for (const album of albums) for (const photo of album.photos) {
         const original = files.get(photo.id) || 0;
         if (!original) missing.push({album, photo, inTrash});
-        bytes += original + photo.thumb.size;
+        const thumb = blobSize(photo.thumb);
+        if (!thumb) missingThumbs.push({album,photo,inTrash});
+        bytes += original + thumb;
       }
       return bytes;
     }
@@ -466,10 +511,10 @@
       metadata.length ? encoder.encode(JSON.stringify(metadata)).length : 0];
     const total = sum(bytes);
     const labels = ['相册与原图','回收站','工作台图片','资料与设置'];
-    const warning = missing.length ? `<details class="bk-warning bk-missing">
-      <summary>原图缺失 ${missing.length} 张 · 查看明细</summary>
+    const warning = (label,items) => items.length ? `<details class="bk-warning bk-missing">
+      <summary>${label}缺失 ${items.length} 张 · 查看明细</summary>
       <p>当前仅统计仍在本机的文件。请先另存可用原图，再从原设备补回缺失文件或从完整备份恢复。</p>
-      <ul>${missing.map(({album,photo,inTrash}) =>
+      <ul>${items.map(({album,photo,inTrash}) =>
         `<li>${inTrash ? '回收站 · ' : ''}${esc(album.title)} · ${esc(photo.name)}</li>`).join('')}</ul>
     </details>` : '';
     const html = `<div class="bk-overview">
@@ -477,9 +522,9 @@
       <span>${data.albums.length} 本相册 · ${sum(data.albums.map(a => a.photos.length))} 张照片</span>
       <div class="bk-meter" aria-hidden="true">${bytes.map(n => `<i data-portion="${n / (total || 1) * 100}"></i>`).join('')}</div>
       <div class="bk-sizes">${labels.map((label,i)=>`<div><i></i>${label}<b>${size(bytes[i])}</b></div>`).join('')}</div>
-      ${warning}
+      ${warning('原图',missing)}${warning('缩略图',missingThumbs)}
     </div>`;
-    return {html, missing:missing.length, missingInAlbums:missing.filter(m=>!m.inTrash).length};
+    return {html, incomplete:!!(missing.length || missingThumbs.length), missingInAlbums:missing.filter(m=>!m.inTrash).length};
   }
   const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   let session = null;
@@ -528,6 +573,10 @@
           <span>检查重复照片<small>比对本机相册原图，不会自动删除</small></span>${icon('right',17)}</button>
         </div><p class="bk-note">备份含私密照片、回收站、名片和联系人，不含本机密码。文件未加密，请妥善保管。</p>`;
       area.querySelectorAll('[data-portion]').forEach(el => { el.style.width = el.dataset.portion + '%'; });
+      if (overview.invalid) {
+        $('[data-backup=export]').remove();
+        $('[data-backup=duplicates]').remove();
+      }
       area.scrollTop = 0;
     }
     function close() {
@@ -555,9 +604,9 @@
         ${overview.missingInAlbums ? `<p>已跳过原图缺失的 ${overview.missingInAlbums} 张照片。</p>` : ''}</div>` +
         groups.map((group,i) => `<div class="bk-group">
           <h3>第 ${i + 1} 组 · ${size(group[0].file.size)} / 张</h3>${group.map(({album,photo}) => {
-            const url = URL.createObjectURL(photo.thumb);
-            urls.push(url);
-            return `<${tag} class="bk-photo" data-bk-album="${esc(album.id)}"><img src="${url}" alt="" loading="lazy">
+            const url = photo.thumb instanceof Blob && photo.thumb.size ? URL.createObjectURL(photo.thumb) : '';
+            if (url) urls.push(url);
+            return `<${tag} class="bk-photo" data-bk-album="${esc(album.id)}">${url ? `<img src="${url}" alt="" loading="lazy">` : icon('album',21)}
               <span>${esc(album.title)}<small>${esc(album.date)} · ${esc(photo.name)}</small></span>
               ${tag === 'button' ? icon('right',16) : ''}</${tag}>`;
           }).join('')}</div>`).join('');
@@ -569,13 +618,15 @@
       mode = 'preview';
       title.textContent = '确认恢复';
       const created = new Date(data.created).toLocaleString('zh-CN');
+      const references = data.studio.filter(item => item.type === 'idea').length;
       area.innerHTML = `<div class="bk-summary"><strong>备份校验通过</strong><p>${esc(file.name)} · ${size(file.size)}</p>
         <p>${esc(created)}</p></div>
         <div class="bk-review">
           <p>相册 <b>${data.albums.length} 本</b></p>
           <p>照片 <b>${data.albums.reduce((n,a)=>n+a.photos.length,0)} 张</b></p>
           <p>回收站 <b>${data.trash.length} 项</b></p>
-          <p>工作台资料 <b>${data.studio.filter(item => !item.id.startsWith('image-') && item.type !== 'flags').length} 条</b></p>
+          <p>工作台资料 <b>${data.studio.filter(item => ['event','job','person'].includes(item.type)).length} 条</b></p>
+          ${references ? `<p>旧版参考图 <b>${references} 条</b>（仅随备份保留）</p>` : ''}
         </div>
         <p class="bk-warning">恢复会替换本机的全部相册、回收站、工作台、名片和设置。本机锁定密码保持不变。建议先导出当前数据，且只恢复来源可信的文件。</p>
         <div class="bk-footer"><button class="soft" data-backup="back">取消</button>
@@ -623,11 +674,10 @@
         case 'close': return close();
         case 'import': return $('#backup-file').click();
         case 'export': return task('正在校验原片…', async () => {
-          if (overview.missing) {
-            const warning = $('.bk-missing');
-            warning.open = true;
-            warning.scrollIntoView({block:'nearest'});
-            throw new BackupError('缺少 ' + overview.missing + ' 张原图，未导出备份。请查看缺失明细。');
+          if (overview.incomplete) {
+            area.querySelectorAll('.bk-missing').forEach(el => { el.open = true; });
+            $('.bk-missing').scrollIntoView({block:'nearest'});
+            throw new BackupError('缺少原图或缩略图，未导出备份。请查看缺失明细。');
           }
           const file = await pack(data,progress('正在准备备份'));
           status.textContent = '请选择保存位置';

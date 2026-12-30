@@ -2,7 +2,6 @@ package com.guangyu.gallery;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
@@ -13,13 +12,18 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
@@ -35,12 +39,13 @@ public final class MainActivity extends Activity {
     private static final String CAMERA_URI = "cameraUri";
     private static final int CAMERA_GRANT = Intent.FLAG_GRANT_READ_URI_PERMISSION
             | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    private FrameLayout root;
     private WebView gallery;
+    private DisplayMode displayMode;
     private CardExport cardExport;
     private BackupExport backupExport;
     private BackupExport jpegExport;
     private PhotoExport photoExport;
-    private Wireless wireless;
     private LightRoom lightRoom;
     private ValueCallback<Uri[]> imagePicker;
     private Uri cameraUri;
@@ -57,7 +62,7 @@ public final class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         if (Build.VERSION.SDK_INT >= 30) {
             // Also keep the search and import forms above the soft keyboard in split-screen.
             getWindow().setDecorFitsSystemWindows(false);
@@ -73,15 +78,14 @@ public final class MainActivity extends Activity {
                     | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         }
 
-        gallery = new WebView(this);
-        gallery.setBackgroundColor(Color.WHITE);
-        WebSettings settings = gallery.getSettings();
-        if (Build.VERSION.SDK_INT >= 33) settings.setAlgorithmicDarkeningAllowed(false);
-        else if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+        }
         boolean hasCamera = Build.VERSION.SDK_INT >= 29
                 && getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
         if (hasCamera) {
-            settings.setUserAgentString(settings.getUserAgentString() + " GuangyuCapture/1");
             String saved = state == null ? null : state.getString(CAMERA_URI);
             Uri active = saved == null ? null : Uri.parse(saved);
             cameraUri = active;
@@ -89,23 +93,32 @@ public final class MainActivity extends Activity {
             Context app = getApplicationContext();
             CameraStore.IO.execute(() -> CameraStore.recover(app, active));
         }
+        try {
+            gallery = new WebView(this);
+        } catch (RuntimeException unavailable) {
+            showRecovery("系统网页组件无法启动", "请启用或更新 Android System WebView 后重试。");
+            return;
+        }
+        gallery.setBackgroundColor(Color.WHITE);
+        WebSettings settings = gallery.getSettings();
+        if (Build.VERSION.SDK_INT >= 33) settings.setAlgorithmicDarkeningAllowed(false);
+        else if (Build.VERSION.SDK_INT >= 29) settings.setForceDark(WebSettings.FORCE_DARK_OFF);
+        if (hasCamera) settings.setUserAgentString(settings.getUserAgentString() + " GuangyuCapture/1");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        // The local origin and private inbox are served by LocalAssets, never by a network.
+        // LocalAssets serves the bundled app without allowing WebView network requests.
         settings.setBlockNetworkLoads(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setDefaultTextEncodingName("UTF-8");
-        TransferInbox inbox = new TransferInbox(new File(getNoBackupFilesDir(), "wireless"));
-        wireless = new Wireless(this, gallery, inbox);
-        gallery.setWebViewClient(new LocalAssets(getAssets(), inbox, wireless));
-        gallery.addJavascriptInterface(wireless, "GuangyuWireless");
+        gallery.setWebViewClient(new LocalAssets(getAssets(), this::rendererGone));
         lightRoom = new LightRoom(this, gallery);
         gallery.addJavascriptInterface(lightRoom, "GuangyuLight");
         cardExport = new CardExport(this, gallery, state);
         gallery.addJavascriptInterface(cardExport, "GuangyuCard");
-        gallery.addJavascriptInterface(new DisplayMode(this), "GuangyuDisplay");
+        displayMode = new DisplayMode(this);
+        gallery.addJavascriptInterface(displayMode, "GuangyuDisplay");
         backupExport = new BackupExport(this, gallery, BackupExport.Kind.BACKUP);
         gallery.addJavascriptInterface(backupExport, "GuangyuBackup");
         jpegExport = new BackupExport(this, gallery, BackupExport.Kind.JPEG);
@@ -116,14 +129,14 @@ public final class MainActivity extends Activity {
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> result,
                                              FileChooserParams params) {
-                if (savingPhoto || cameraUri != null || imagePicker != null) {
+                if (view != gallery || savingPhoto || cameraUri != null || imagePicker != null) {
                     result.onReceiveValue(null);
                     return true;
                 }
                 imagePicker = result;
                 if (hasCamera && params.isCaptureEnabled()) {
                     clearScan();
-                    // The pairing form requests JPEG only. Regular camera imports use image/*.
+                    // The light pairing form requests JPEG only. Regular camera imports use image/*.
                     pairingPhoto = java.util.Arrays.asList(params.getAcceptTypes()).contains("image/jpeg");
                     launchCamera();
                     return true;
@@ -131,7 +144,7 @@ public final class MainActivity extends Activity {
                 boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
                 boolean backup = false;
                 for (String type : params.getAcceptTypes()) {
-                    if ("application/octet-stream".equals(type) || ".gybk".equals(type)) backup = true;
+                    if (!multiple && ("application/octet-stream".equals(type) || ".gybk".equals(type))) backup = true;
                 }
                 if (!launchPicker(Intent.ACTION_OPEN_DOCUMENT, multiple, backup)
                         && !launchPicker(Intent.ACTION_GET_CONTENT, multiple, backup)) {
@@ -142,13 +155,48 @@ public final class MainActivity extends Activity {
             }
         });
         root.addView(gallery);
-        setContentView(root);
         gallery.loadUrl(LocalAssets.HOME);
+    }
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
-                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+    private void rendererGone(WebView view) {
+        if (view != gallery) return;
+        releaseGallery(true);
+        if (!isFinishing() && !isDestroyed()) {
+            showRecovery("照片页面已中断", "已保存的作品仍在本机。未保存的调整可能丢失，请重新打开后检查导出结果。");
         }
+    }
+
+    private void showRecovery(String title, String reason) {
+        // Keep recovery fully native. Wait for a user action instead of looping if
+        // the renderer is still unavailable or the system remains low on memory.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        int gap = Math.round(16 * getResources().getDisplayMetrics().density);
+        content.setPadding(gap * 2, gap, gap * 2, gap);
+        TextView heading = new TextView(this);
+        heading.setText(title);
+        heading.setTextSize(22);
+        heading.setGravity(Gravity.CENTER);
+        content.addView(heading);
+        TextView message = new TextView(this);
+        message.setText(reason);
+        message.setTextSize(16);
+        message.setPadding(0, gap, 0, gap);
+        message.setGravity(Gravity.CENTER);
+        content.addView(message);
+        Button retry = new Button(this);
+        retry.setText("重新打开光屿");
+        retry.setTag("restart-gallery");
+        retry.setOnClickListener(button -> {
+            button.setEnabled(false);
+            recreate();
+        });
+        content.addView(retry);
+        scroll.addView(content);
+        root.addView(scroll);
     }
 
     private void launchCamera() {
@@ -168,7 +216,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
-        cardExport.saveState(state);
+        if (cardExport != null) cardExport.saveState(state);
         state.putBoolean("pairingPhoto", pairingPhoto);
         if (cameraUri != null) state.putString(CAMERA_URI, cameraUri.toString());
     }
@@ -215,14 +263,16 @@ public final class MainActivity extends Activity {
 
     private boolean launchPicker(String action, boolean multiple, boolean backup) {
         Intent intent = new Intent(action)
-                .setType(backup ? "*/*" : "image/*")
+                // Album imports use multi-select, even for just one photo. Some document
+                // providers label camera RAW as generic binary or vendor-specific data.
+                .setType(backup || multiple ? "*/*" : "image/*")
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, multiple);
         try {
             startActivityForResult(intent, backup ? OPEN_BACKUP : OPEN_IMAGES);
             return true;
-        } catch (ActivityNotFoundException | SecurityException e) {
+        } catch (RuntimeException e) {
             return false;
         }
     }
@@ -238,10 +288,15 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int code, int result, Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == CardExport.REQUEST) {
+        if (code == TAKE_PHOTO) {
+            finishCamera(result == RESULT_OK);
+            return;
+        }
+        if (code == CardExport.REQUEST && cardExport != null) {
             cardExport.onResult(result, data);
             return;
         }
+        if (gallery == null) return;
         if (code == BackupExport.Kind.BACKUP.request) {
             backupExport.onResult(result, data);
             return;
@@ -252,10 +307,6 @@ public final class MainActivity extends Activity {
         }
         if (code == PhotoExport.REQUEST) {
             photoExport.onResult(result, data);
-            return;
-        }
-        if (code == TAKE_PHOTO) {
-            finishCamera(result == RESULT_OK);
             return;
         }
         if (code != OPEN_IMAGES && code != OPEN_BACKUP) return;
@@ -291,46 +342,55 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (gallery == null) {
+            finish();
+            return;
+        }
         gallery.evaluateJavascript(
                 "typeof window.handleAndroidBack === 'function' && window.handleAndroidBack()",
                 handled -> {
-                    if (!"true".equals(handled) && !isDestroyed()) finish();
+                    if (gallery != null && !"true".equals(handled) && !isDestroyed()) finish();
                 });
     }
 
     @Override
     protected void onStart() {
         super.onStart();
-        wireless.foreground(true);
-        lightRoom.foreground(true);
+        if (lightRoom != null) lightRoom.foreground(true);
     }
 
     @Override
     protected void onStop() {
-        lightRoom.foreground(false);
-        wireless.foreground(false);
+        if (lightRoom != null) lightRoom.foreground(false);
         super.onStop();
+    }
+
+    private void releaseGallery(boolean rendererGone) {
+        WebView view = gallery;
+        if (view == null) return;
+        gallery = null;
+        // The dead renderer cannot receive picker results or JavaScript calls.
+        if (rendererGone) imagePicker = null;
+        else finishPicker(null);
+        clearScan();
+        lightRoom.destroy();
+        lightRoom = null;
+        displayMode.destroy();
+        cardExport.destroy();
+        photoExport.destroy();
+        photoExport = null;
+        backupExport.destroy();
+        backupExport = null;
+        jpegExport.destroy();
+        jpegExport = null;
+        root.removeView(view);
+        view.destroy();
     }
 
     @Override
     protected void onDestroy() {
-        lightRoom.destroy();
-        gallery.removeJavascriptInterface("GuangyuLight");
-        wireless.destroy();
+        releaseGallery(false);
         clearScan();
-        finishPicker(null);
-        gallery.removeJavascriptInterface("GuangyuWireless");
-        gallery.removeJavascriptInterface("GuangyuCard");
-        gallery.removeJavascriptInterface("GuangyuDisplay");
-        gallery.removeJavascriptInterface("GuangyuBackup");
-        gallery.removeJavascriptInterface("GuangyuJpeg");
-        gallery.removeJavascriptInterface("GuangyuPhotos");
-        photoExport.destroy();
-        backupExport.destroy();
-        jpegExport.destroy();
-        FrameLayout parent = (FrameLayout) gallery.getParent();
-        if (parent != null) parent.removeView(gallery);
-        gallery.destroy();
         super.onDestroy();
     }
 }

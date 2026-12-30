@@ -29,8 +29,8 @@ async function setup(t,{native=true,width=360,height=800}={}) {
     const m=window.mock={status:'idle',seq:0,peer:ip,calls:[],states:[],commands:[],frames:[],drops:[],modes:[],
       scans:0,stops:0,device:{battery:82,thermal:0,charging:true}};
     if (native) {
-      window.GuangyuWireless={finishScan(){m.scans++;}};
       window.GuangyuLight={
+        finishScan(){m.scans++;},
         request(id,op,text){
           const args=JSON.parse(text);
           const reply=value=>queueMicrotask(()=>lumenLink.reply(id,JSON.stringify({value})));
@@ -124,7 +124,7 @@ test('Controller scans only a local lamp code, changes modes, tracks device and 
     el.files=files.files;
     el.dispatchEvent(new Event('change',{bubbles:true}));
   },raw);
-  await qr('GY1|'+ip+'|'+fingerprint);
+  await qr('GYL2|'+ip+'|'+fingerprint);
   await page.waitForFunction(()=>mock.scans===1);
   assert.ok(await page.$('.ll-manual[open]'));
   assert.equal(await page.$eval('#ll-ip',el=>el.value),'');

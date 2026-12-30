@@ -5,6 +5,8 @@
   const clamp = x => Math.min(1, Math.max(0, x));
   const signed = value => Number.isFinite(value) ? Math.max(-1, Math.min(1, value / 100)) : 0;
   const smooth = t => t * t * (3 - 2 * t);
+  const channelCurves = ['redCurve','greenCurve','blueCurve'];
+  const linearCurve = points => !points || [0,25,50,75,100].every((v,i) => points[i] === v);
 
   // A shape-preserving cubic through the five evenly spaced tone controls. Each
   // segment stays between its endpoints, even when a user reverses the slope.
@@ -37,8 +39,11 @@
     const red = 2 ** (.65 * temp + .29 * tint), green = 2 ** (-.38 * tint);
     const blue = 2 ** (-.82 * temp + .29 * tint);
     const gain = 2 ** ev / (.2126 * red + .7152 * green + .0722 * blue);
-    const tone = curve(settings.curve);
-    return [red, green, blue].map(channel => {
+    const master = curve(settings.curve);
+    return [red, green, blue].map((channel,index) => {
+      const points = settings[channelCurves[index]];
+      const component = linearCurve(points) ? null : curve(points);
+      const tone = component ? master.map(v => component[v]) : master;
       const table = new Float32Array(256);
       for (let i = 0; i <= 255; i++) {
         const v = i / 255;
@@ -76,6 +81,73 @@
     s *= saturation < 0 ? 1 + saturation : 1 + saturation * (1 - s);
     const chroma = s * Math.min(l, 1 - l);
     return [hueChannel(h, l, chroma), hueChannel(h + 240, l, chroma), hueChannel(h + 120, l, chroma)];
+  }
+
+  // Apply the requested luma and chroma together. Compress chroma uniformly
+  // only where a hue would cross the gamut boundary, avoiding channel clipping.
+  const luma = (r,g,b) => .2126*r + .7152*g + .0722*b;
+  function relight(r,g,b,level,gain = 1) {
+    const y = luma(r,g,b);
+    const down = y-Math.min(r,g,b), up = Math.max(r,g,b)-y;
+    if (down*gain > level) gain = level/down;
+    if (up*gain > 1-level) gain = (1-level)/up;
+    return [clamp(level+gain*(r-y)),clamp(level+gain*(g-y)),clamp(level+gain*(b-y))];
+  }
+
+  // A monotone contrast pivot, two soft quarter-tone bells and two endpoint
+  // adjustments. Composing the maps keeps their slopes positive even at ±100.
+  function quarterTone(y,amount) {
+    const x = Math.min(1,y/.56);
+    return y + 1.92*amount*(x*(1-x))**2;
+  }
+  function endpoint(y,amount) {
+    const weight = smooth(clamp(1-y/.36));
+    return y + amount*weight*(amount>0 ? .12 : .95*y);
+  }
+  function levels(r,g,b,s) {
+    const pivot = 2*luma(r,g,b)-1;
+    let y = .5 + .5*pivot/(1-.48*s.contrast*(1-Math.abs(pivot)));
+    if (s.shadowLift) y = quarterTone(y,s.shadowLift);
+    if (s.highlights) y = 1-quarterTone(1-y,-s.highlights);
+    if (s.blacks) y = endpoint(y,s.blacks);
+    if (s.whites) y = 1-endpoint(1-y,-s.whites);
+    return relight(r,g,b,clamp(y));
+  }
+
+  // Select a warm hue range across light and dark complexions,
+  // fading out near neutrals, highly saturated costumes and the edges of the band.
+  function complexion(r,g,b) {
+    if (r<=g || r<=b) return 0;
+    const low = Math.min(g,b), delta = r-low;
+    const distance = Math.abs(60*(g-b)/delta-21);
+    const s = delta/(1-Math.abs(r+low-1));
+    return smooth(clamp((38-distance)/20))*smooth(clamp(12.5*(delta-.04)))*smooth(clamp((1-s)*5));
+  }
+  function skin(r,g,b,weight,s) {
+    const low = Math.min(g,b), delta = r-low;
+    const h = (60*(g-b)/delta + 360 + 18*weight*s.skinHue)%360;
+    const l = (r+low)*.5, y = luma(r,g,b);
+    const amount = weight*s.skinSaturation;
+    const chroma = delta*.5*(1+amount*(amount<0 ? 1 : 1-delta/(1-Math.abs(2*l-1))));
+    return relight(hueChannel(h,l,chroma),hueChannel(h+240,l,chroma),hueChannel(h+120,l,chroma),
+      y+.48*weight*s.skinLight*y*(1-y));
+  }
+
+  // Casts are zero-luma vectors. Blend them with smooth, overlapping weights
+  // and roll off near pure black and white to keep specular highlights clean.
+  function cast(hue,amount) {
+    const h = Number.isFinite(hue) ? Math.max(0,Math.min(360,hue)) : 0;
+    const rgb = [h,h+240,h+120].map(angle => hueChannel(angle,.5,.5));
+    const y = luma(...rgb);
+    return rgb.map(v => .36*Math.max(0,signed(amount))*(v-y));
+  }
+  function splitTone(r,g,b,s) {
+    const y = luma(r,g,b);
+    const v = y + .96*s.gradeBalance*y*(1-y);
+    const shade = smooth(clamp((.5-v)/.36)), light = smooth(clamp((v-.5)/.36));
+    const mid = 1-shade-light, strength = smooth(clamp(Math.min(y,1-y)*7));
+    const shift = i => strength*(shade*s.shade[i]+mid*s.mid[i]+light*s.light[i]);
+    return relight(r+shift(0),g+shift(1),b+shift(2),y);
   }
 
   // Shape the four looks in display space, with split tones and restrained
@@ -131,8 +203,24 @@
       return {h:signed(band?.h), s:signed(band?.s), l:signed(band?.l)};
     });
     const adjust = bands.some(v => v.h || v.s || v.l);
-    if (!mix && !adjust) return null;
-    const key = JSON.stringify([mix && settings.lut, mix, bands]);
+    // Compile all new adjustments into the same cube. A full-resolution
+    // export still costs just one interpolation per pixel, regardless of stack.
+    const s = {
+      contrast:signed(settings.contrast),shadowLift:signed(settings.shadowLift),
+      highlights:signed(settings.highlights),blacks:signed(settings.blacks),whites:signed(settings.whites),
+      saturation:signed(settings.saturation),vibrance:signed(settings.vibrance),
+      skinLight:signed(settings.skinLight),skinHue:signed(settings.skinHue),
+      skinSaturation:signed(settings.skinSaturation),skinProtect:Math.max(0,signed(settings.skinProtect)),
+      gradeBalance:signed(settings.gradeBalance),shade:cast(settings.shadeHue,settings.shadeSat),
+      mid:cast(settings.midHue,settings.midSat),light:cast(settings.lightHue,settings.lightSat)
+    };
+    const tone = s.contrast || s.shadowLift || s.highlights || s.blacks || s.whites;
+    const portrait = s.skinLight || s.skinHue || s.skinSaturation;
+    const grading = s.shade.some(Boolean) || s.mid.some(Boolean) || s.light.some(Boolean);
+    const creative = mix || adjust || s.saturation || s.vibrance || grading;
+    if (!tone && !portrait && !creative) return null;
+    const protect = creative && s.skinProtect;
+    const key = JSON.stringify([mix && settings.lut, mix, bands, s]);
     if (lastKey === key) return lastCube;
 
     const table = lastCube || new Float32Array(dz * row);
@@ -141,12 +229,29 @@
       for (let y = 0; y <= steps; y++) {
         for (let x = 0; x <= steps; x++) {
           let r = x / steps, g = y / steps, b = z / steps;
+          if (tone) [r,g,b] = levels(r,g,b,s);
+          const weight = (portrait || protect || s.vibrance) ? complexion(r,g,b) : 0;
+          if (portrait && weight) [r,g,b] = skin(r,g,b,weight,s);
+          const baseRed = r, baseGreen = g, baseBlue = b;
           if (adjust) [r, g, b] = adjustHsl(r, g, b, bands);
           if (mix) {
             const graded = look(r, g, b, settings.lut);
             r += mix * (graded[0] - r);
             g += mix * (graded[1] - g);
             b += mix * (graded[2] - b);
+          }
+          if (s.saturation || s.vibrance) {
+            const hi = Math.max(r,g,b), lo = Math.min(r,g,b);
+            const sat = hi===lo ? 0 : (hi-lo)/(1-Math.abs(hi+lo-1));
+            const boost = s.vibrance*(1-sat)**2*(1-.85*weight);
+            [r,g,b] = relight(r,g,b,luma(r,g,b),(1+s.saturation)*(1+boost));
+          }
+          if (grading) [r,g,b] = splitTone(r,g,b,s);
+          if (protect && weight) {
+            const keep = s.skinProtect*weight;
+            r += keep*(baseRed-r);
+            g += keep*(baseGreen-g);
+            b += keep*(baseBlue-b);
           }
           table[p++] = 255 * r;
           table[p++] = 255 * g;
@@ -163,7 +268,7 @@
     const pixels = image.data;
     const lut = cube(settings);
     if (!lut && !settings.temperature && !settings.tint && !settings.exposure &&
-        (!settings.curve || [0,25,50,75,100].every((v, i) => settings.curve[i] === v))) return image;
+        linearCurve(settings.curve) && channelCurves.every(key=>linearCurve(settings[key]))) return image;
     const [red, green, blue] = channels(settings);
     if (!lut) {
       for (let i = 0; i < pixels.length; i += 4) {

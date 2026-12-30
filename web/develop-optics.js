@@ -114,18 +114,22 @@
     }
   }
 
-  function highlights({data, width, height}, s) {
+  function highlights({data, width, height}, s, bubble = false) {
     const side = Math.max(width, height);
     const sample = (x, y) => (Math.round(y) * width + Math.round(x)) * 4;
-    const luma = p => light(data[p], data[p + 1], data[p + 2]) * data[p + 3] / 255;
-    function spot(x, y, power) {
-      const p = sample(x, y);
+    const luma = p => light(data[p],data[p+1],data[p+2]) * data[p+3] / 255;
+    function spot(x, y, power, p = sample(x, y)) {
+      if (bubble) {
+        const gain = data[p+3] / (255 * 255);
+        return {x, y, power, red:data[p]*gain, green:data[p+1]*gain, blue:data[p+2]*gain};
+      }
       const peak = Math.max(data[p], data[p + 1], data[p + 2]);
       const tint = c => peak < 16 ? 1 : .45 + .55 * data[p + c] / peak;
       return {x, y, power, red: tint(0), green: tint(1), blue: tint(2)};
     }
     if (Array.isArray(s.points) && s.points.length) {
       return s.points.slice(0, 32).filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.y))
+        .filter(p => !bubble || data[sample(unit(p.x) * (width - 1), unit(p.y) * (height - 1)) + 3])
         .map(p => spot(unit(p.x) * (width - 1), unit(p.y) * (height - 1), 1));
     }
     // One candidate per cell. Reject broad white areas (sky, clothing) by testing
@@ -143,12 +147,48 @@
             if (value > peak) { peak = value; px = i; py = j; }
           }
         }
-        if (peak < threshold) continue;
+        if (peak < 0) continue;
+        // A stage LED can clip just one channel. Use the channel peak to
+        // qualify the source, but keep scene luminance for its surroundings:
+        // a red lantern still needs to stand out from its own red glow.
+        const brightest = sample(px,py);
+        const channel = Math.max(data[brightest],data[brightest+1],data[brightest+2]) * data[brightest+3] / 255;
+        const signal = bubble ? Math.max(peak, .8 * channel) : peak;
+        if (signal < threshold) continue;
+        // A bubble should favour a luminous patch over a sharp glint on an
+        // eyelash or jewellery. Measure its core and find its light centroid
+        // before comparing with a wider annulus. Stars still use pin lights.
+        let core = 0, color;
+        if (bubble) {
+          color = brightest;
+          let weight = 0, sx = 0, sy = 0, samples = 0;
+          const step = Math.max(1, grid / 7);
+          for (let j = -9; j <= 9; j++) {
+            for (let i = -9; i <= 9; i++) {
+              if (i*i+j*j > 81) continue;
+              const a = Math.round(px+i*step), b = Math.round(py+j*step);
+              if (a < 0 || a >= width || b < 0 || b >= height) continue;
+              const value = luma(sample(a,b));
+              const w = Math.max(0, value - peak * .72);
+              weight += w; sx += w*a; sy += w*b;
+              if (i*i+j*j <= 16) { core += value; samples++; }
+            }
+          }
+          if (!weight) continue;
+          core /= samples * 255;
+          px = Math.round(sx / weight);
+          py = Math.round(sy / weight);
+          // The center of two adjacent bulbs can be an unlit gap. Keep the
+          // luminous peak as the color sample in that case.
+          const center = sample(px,py);
+          if (luma(center) >= peak * .72) color = center;
+        }
         let sum = 0, count = 0, similar = 0;
+        const radius = grid * (bubble ? 1.65 : .6);
         for (let k = 0; k < 12; k++) {
           const theta = k * Math.PI / 6;
-          const a = Math.round(px + Math.cos(theta) * grid * .6);
-          const b = Math.round(py + Math.sin(theta) * grid * .6);
+          const a = Math.round(px + Math.cos(theta) * radius);
+          const b = Math.round(py + Math.sin(theta) * radius);
           if (a < 0 || a >= width || b < 0 || b >= height) continue;
           const surrounding = luma(sample(a, b));
           if (surrounding >= peak - 10) similar++;
@@ -158,18 +198,161 @@
         if (!count || similar > .4 * count) continue;
         const contrast = peak - sum / count;
         if (contrast <= 18) continue;
-        const power = (peak / 255) * (.36 + .64 * unit(contrast / 175));
-        candidates.push(spot(px, py, power));
+        const power = (signal / 255) * (.36 + .64 * unit((signal - sum / count) / 175));
+        const source = spot(px, py, power, color);
+        if (bubble) {
+          source.power *= .26 + .74 * core * core;
+          if (source.power < .19) continue;
+        }
+        candidates.push(source);
       }
     }
     candidates.sort((a, b) => b.power - a.power);
     const selected = [];
+    const separation = grid * (bubble ? 3.32 : 2.15);
     for (const candidate of candidates) {
-      if (selected.some(p => Math.hypot(p.x - candidate.x, p.y - candidate.y) < grid * 2.15)) continue;
+      if (bubble && selected.length && candidate.power < selected[0].power * .61) break;
+      if (selected.some(p => Math.hypot(p.x - candidate.x, p.y - candidate.y) < separation)) continue;
       selected.push(candidate);
       if (selected.length === 12) break;
     }
     return selected;
+  }
+
+  // Radial point spread function for over-corrected spherical aberration:
+  // a weak interior, a thin bright annulus, and a smooth roll-off at its lip.
+  function spread(d, rim) {
+    const disc = smooth(unit((1 - d) / .12));
+    const edge = smooth(unit(1 - Math.abs(d - .91) / (d < .91 ? .22 : .095)));
+    return (.205 - .19 * rim + .06 * rim * d ** 4) * disc + .87 * rim * edge;
+  }
+
+  // Convolve the local scene in approximately linear light. A bounded tile
+  // keeps the filter cost independent of the export resolution. Use the same
+  // PSF for the background and the unresolved, much brighter point source.
+  function defocusKernel(rim) {
+    const radius = 12, extent = 18, stride = 2 * (extent + radius) + 1;
+    const offsets = [], weights = [];
+    for (let y = -radius; y <= radius; y++) {
+      for (let x = -radius; x <= radius; x++) {
+        const w = spread(Math.hypot(x,y) / radius, rim);
+        if (!w) continue;
+        offsets.push((y * stride + x) * 4);
+        weights.push(w);
+      }
+    }
+    return {radius, extent, stride, offsets, weights};
+  }
+
+  function defocusedTile({width, height, data}, spot, r, kernel) {
+    const {radius, extent, stride, offsets, weights} = kernel;
+    const step = r / radius;
+    const source = new Float32Array(stride * stride * 4);
+    const size = extent * 2 + 1;
+    const tile = new Float32Array(size * size * 3);
+    for (let y = 0; y < stride; y++) {
+      const j = Math.round(spot.y + (y - extent - radius) * step);
+      if (j < 0 || j >= height) continue;
+      for (let x = 0; x < stride; x++) {
+        const i = Math.round(spot.x + (x - extent - radius) * step);
+        if (i < 0 || i >= width) continue;
+        const p = (j * width + i) * 4, q = (y * stride + x) * 4;
+        const alpha = data[p + 3] / 255;
+        source[q] = data[p] ** 2 * alpha;
+        source[q + 1] = data[p+1] ** 2 * alpha;
+        source[q + 2] = data[p+2] ** 2 * alpha;
+        source[q + 3] = alpha;
+      }
+    }
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const base = ((y + radius) * stride + x + radius) * 4;
+        let red = 0, green = 0, blue = 0, total = 0;
+        for (let k = 0; k < offsets.length; k++) {
+          const p = base + offsets[k], w = weights[k];
+          red += source[p] * w;
+          green += source[p+1] * w;
+          blue += source[p+2] * w;
+          total += source[p+3] * w;
+        }
+        if (!total) continue;
+        const q = (y * size + x) * 3;
+        tile[q] = red / total;
+        tile[q+1] = green / total;
+        tile[q+2] = blue / total;
+      }
+    }
+    return {tile, size, step};
+  }
+
+  function bubbleBokeh(image, s, spots) {
+    if (!spots.length) return;
+    const {data, width, height} = image;
+    const amount = pct(s.bubble), rim = pct(s.bubbleRim, 72);
+    const radius = Math.max(2, Math.min(Math.min(width, height) * .2,
+      Math.max(width, height) * (.012 + .09 * pct(s.bubbleSize, 48))));
+    const kernel = defocusKernel(rim);
+    // Freeze all source tiles before compositing. A stable order also avoids
+    // differences due to rounding when the same lights are tapped in reverse.
+    const sources = spots.slice().sort((a,b)=>a.y-b.y || a.x-b.x).map(spot => {
+      const r = radius * (.72 + .28 * spot.power);
+      const {x, y, red, green, blue} = spot;
+      // The center of a bright lamp often clips to white. Recover some of its
+      // tint from the unsaturated light around the core, in linear light.
+      const patch = defocusedTile(image, spot, r, kernel);
+      const center = (patch.tile.length - 3) / 2;
+      const peak = Math.max(patch.tile[center],patch.tile[center+1],patch.tile[center+2]);
+      const radiance = [red,green,blue].map((c,k)=>{
+        const tint = 1 - .8 * (peak - patch.tile[center+k]) / (peak + 14400);
+        return (255 * c) ** 2 * Math.sqrt(spot.power) * tint;
+      });
+      const outer = 1.38 * r;
+      const left = Math.max(0, Math.ceil(x - outer)), right = Math.min(width - 1, Math.floor(x + outer));
+      const top = Math.max(0, Math.ceil(y - outer)), bottom = Math.min(height - 1, Math.floor(y + outer));
+      return {x,y,r,radiance,left,right,top,bottom,...patch};
+    });
+    // Accumulate defocus and emitted light separately, one scanline at a time.
+    // Overlapping lights share a blurred background without erasing each other.
+    const line = new Float32Array(width * 7);
+    for (let j = 0; j < height; j++) {
+      let start = width, end = -1;
+      for (const source of sources) {
+        if (j < source.top || j > source.bottom) continue;
+        const {x,y,r,radiance,left,right,tile,size,step} = source;
+        start = Math.min(start,left);
+        end = Math.max(end,right);
+        const dy = j - y, v = dy / step + kernel.extent;
+        const row = Math.floor(v), fy = v - row;
+        for (let i = left, p = (j * width + left) * 4; i <= right; i++, p += 4) {
+          if (!data[p + 3]) continue;
+          const d = Math.sqrt((i - x) ** 2 + dy * dy) / r;
+          if (d >= 1.38) continue;
+          const u = (i - x) / step + kernel.extent;
+          const col = Math.floor(u), fx = u - col;
+          const a = (row * size + col) * 3, b = a + size * 3;
+          const blur = smooth(unit((1.38 - d) / .65));
+          const energy = spread(d, rim), q = i * 7;
+          line[q] += blur;
+          for (let c = 0; c < 3; c++) {
+            const background = (tile[a+c] * (1-fx) + tile[a+3+c] * fx) * (1-fy)
+              + (tile[b+c] * (1-fx) + tile[b+3+c] * fx) * fy;
+            line[q+1+c] += background * blur;
+            line[q+4+c] += energy * radiance[c];
+          }
+        }
+      }
+      if (end < start) continue;
+      for (let i=start, p=(j*width+start)*4; i<=end; i++, p+=4) {
+        const q = i * 7, weight = line[q];
+        if (!weight) continue;
+        const blur = amount * Math.min(1,weight);
+        for (let c=0;c<3;c++) {
+          const base = data[p+c]*(1-blur) + Math.sqrt(line[q+1+c]/weight)*blur;
+          data[p+c] = Math.sqrt(base*base + amount*line[q+4+c]);
+        }
+      }
+      line.fill(0,start*7,(end+1)*7);
+    }
   }
 
   function starburst({data, width, height}, s, spots) {
@@ -259,12 +442,15 @@
     }
   }
 
-  function apply(image, settings = {}) {
+  function apply(image, settings = {}, report) {
     if (!image.width || !image.height) return image;
     if (settings.prism > 0) prism(image, settings);
+    const bubbles = settings.bubble > 0 ? highlights(image, {points:settings.bubblePoints, bright:settings.bubbleBright ?? 72}, true) : null;
+    if (report) report.bubbleCount = bubbles?.length ?? 0;
     const spots = settings.stars > 0 ? highlights(image, settings) : null;
     if (settings.glow > 0) diffuse(image, settings, true);
     if (settings.soft > 0 || settings.haze > 0) diffuse(image, settings, false);
+    if (bubbles) bubbleBokeh(image, settings, bubbles);
     if (spots) starburst(image, settings, spots);
     return image;
   }

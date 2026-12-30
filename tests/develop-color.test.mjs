@@ -105,3 +105,105 @@ test('Four distinct 3D looks blend linearly at adjustable intensity and do not l
     assert.deepEqual(pixels(samples, {lut}), full);
   });
 });
+
+const gray = v => [v,v,v];
+const chroma = c => Math.max(...c)-Math.min(...c);
+const luma = ([r,g,b]) => .2126*r+.7152*g+.0722*b;
+
+test('Existing 1.9.0 grades keep their exact output with new controls absent or at neutral', () => {
+  const colors = [[9,20,33],gray(128),[228,187,145],[55,180,255],gray(255),[255,30,141],gray(0),[39,253,82]];
+  const grade = {temperature:25,tint:-4,exposure:2,curve:[4,21,53,77,99],hsl:[{},{s:-80}],lut:'night',mix:62};
+  const expected = [[15,16,43],[155,141,156],[227,204,203],[49,200,253],[254,250,248],[252,20,148],[12,8,24],[31,254,90]];
+  const linear = [0,25,50,75,100];
+  const neutral = {redCurve:linear,greenCurve:linear,blueCurve:linear,contrast:0,whites:0,blacks:0,
+    highlights:0,shadowLift:0,vibrance:0,saturation:0,skinLight:0,skinHue:0,skinSaturation:0,skinProtect:0,
+    gradeBalance:85,shadeHue:285,shadeSat:0,midHue:20,midSat:0,lightHue:97,lightSat:0};
+  assert.deepEqual(pixels(colors,grade),expected);
+  assert.deepEqual(pixels(colors,{...grade,...neutral}),expected);
+  assert.deepEqual(pixels(colors,{...neutral,skinProtect:100}),colors);
+});
+
+test('Individual RGB curves operate independently after the master curve', () => {
+  const input = [gray(0),gray(64),gray(128),gray(255)];
+  const lift = [8,44,67,89,100], master = [2,34,50,70,92];
+  for (const [c,key] of ['redCurve','greenCurve','blueCurve'].entries()) {
+    const graded = pixels(input,{curve:master,[key]:lift});
+    input.forEach(([v],i)=>{
+      const expected = gray(curve(master)[v]);
+      expected[c]=curve(lift)[expected[c]];
+      assert.deepEqual(graded[i],expected);
+    });
+  }
+});
+
+test('Luminance controls target their own ranges, preserve hue and never reverse a grayscale ramp', () => {
+  const input = [0,22,64,128,191,233,255].map(gray);
+  for (const sign of [1,-1]) {
+    for (const [key,i] of [['blacks',1],['shadowLift',2],['highlights',4],['whites',5]]) {
+      const colors = pixels(input,{[key]:80*sign});
+      assert.ok(sign*(colors[i][0]-input[i][0])>8,key);
+      assert.deepEqual(colors[6-i],input[6-i],key);
+      assert.ok(Math.abs(colors[3][0]-128)<7);
+    }
+    const contrast = pixels(input,{contrast:sign*80});
+    assert.ok(sign*(contrast[2][0]-64)<-8 && sign*(contrast[4][0]-191)>8);
+    near(contrast[3],gray(128));
+    const lit = pixels([[207,160,122]],{highlights:70*sign})[0];
+    near([lit[0]-lit[1],lit[1]-lit[2]],[47,38]);
+    for (const mid of [100,-100]) {
+      const levels = pixels(ramp.map(gray),{contrast:mid,shadowLift:100*sign,highlights:-100*sign,blacks:mid,whites:-mid});
+      levels.forEach(([r,g,b],i)=>assert.ok(r===g && g===b && (!i || r>=levels[i-1][0])));
+    }
+  }
+});
+
+test('Saturation uses luma, vibrance prefers muted colors and protects warm portrait tones', () => {
+  const palette=[[115,157,181],[0,205,255],[181,146,115],gray(129)];
+  const muted=pixels(palette,{saturation:-100});
+  palette.forEach((c,i)=>near(muted[i],gray(luma(c)),.51));
+  const vivid=pixels(palette,{vibrance:100});
+  const gain=i=>chroma(vivid[i])-chroma(palette[i]);
+  assert.ok(gain(0)>15 && gain(1)<=1 && gain(0)>gain(2)*2);
+  assert.deepEqual(vivid[3],palette[3]);
+  assert.ok(chroma(pixels([palette[0]],{vibrance:-90})[0])<chroma(palette[0]));
+  assert.ok(chroma(pixels([palette[0]],{saturation:80})[0])>chroma(vivid[0]));
+});
+
+test('Skin edits feather across warm hues, preserve cool colors and remain available under protection', () => {
+  const palette=[[224,169,136],[104,67,49],[27,156,199],gray(143),[252,232,0]];
+  const edits={skinLight:50,skinSaturation:-55,skinHue:45};
+  const corrected=pixels(palette,edits);
+  for (let i=0;i<2;i++) {
+    assert.ok(luma(corrected[i])>luma(palette[i])+7);
+    assert.ok(chroma(corrected[i])<chroma(palette[i])*.7);
+  }
+  assert.deepEqual(corrected.slice(2),palette.slice(2));
+  const [warm]=pixels(palette,{skinHue:100}),[pink]=pixels(palette,{skinHue:-100});
+  assert.ok(warm[1]-warm[2]>pink[1]-pink[2]+15);
+  const settings={...edits,shadowLift:14,exposure:1,temperature:5};
+  const base=pixels(palette,settings);
+  const creative={...settings,midHue:220,midSat:65,lut:'night',mix:88,hsl:[{h:-80},{h:-80}],saturation:45};
+  const guarded=pixels(palette,{...creative,skinProtect:100});
+  const plain=pixels(palette,creative);
+  near(guarded[0],base[0],2);
+  near(guarded[1],base[1],2);
+  assert.notDeepEqual(guarded[0],plain[0]);
+  assert.deepEqual(guarded.slice(2),plain.slice(2));
+  const edge=pixels(ramp.map(i=>[200,i,95]),{skinLight:100});
+  assert.ok(edge.every((c,i)=>!i || Math.abs(c[0]-edge[i-1][0])<=3));
+});
+
+test('Three-way grading blends by luminance, rotates hue continuously and shifts the balance', () => {
+  const grays=[0,40,128,215,255].map(gray);
+  const settings={shadeHue:240,shadeSat:60,midHue:120,midSat:60,lightHue:0,lightSat:60};
+  const graded=pixels(grays,settings);
+  assert.ok(graded[1][2]>graded[1][0]+20 && graded[2][1]>graded[2][2]+20 && graded[3][0]>graded[3][1]+20);
+  for(let i=0;i<grays.length;i++) near([luma(graded[i])],[grays[i][0]]);
+  assert.deepEqual(graded[0],gray(0));
+  assert.deepEqual(graded[4],gray(255));
+  assert.deepEqual(graded,pixels(grays,{...settings,lightHue:360}));
+  const [bright]=pixels([gray(128)],{...settings,gradeBalance:100});
+  const [dark]=pixels([gray(128)],{...settings,gradeBalance:-100});
+  assert.ok(bright[0]>bright[2]+10 && dark[2]>dark[0]+10);
+  assert.deepEqual(pixels(grays,settings),graded);
+});

@@ -22,8 +22,8 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.TrustManager;
 
 /**
- * One foreground controller and one lamp. Uses the same pinned certificate as
- * photo transfer, but a separate port, protocol, PIN and explicit lamp approval.
+ * One foreground controller and one lamp. Pairing requires a pinned certificate,
+ * a PIN and explicit lamp approval.
  * Frames only contain device readings and a bounded rendering configuration.
  */
 final class LightLink implements Closeable {
@@ -103,10 +103,10 @@ final class LightLink implements Closeable {
     int listen(InetAddress local, int port, SSLContext tls, String pin,
                Predicate<InetAddress> inSubnet) throws IOException {
         checkNetwork(local);
-        byte[] pass = PeerLink.pinBytes(pin);
+        byte[] pass = LightTls.pinBytes(pin);
         SSLServerSocket server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
         try {
-            server.setEnabledProtocols(PeerLink.protocols(server.getSupportedProtocols()));
+            server.setEnabledProtocols(LightTls.protocols(server.getSupportedProtocols()));
             server.setReuseAddress(true);
             server.bind(new InetSocketAddress(local, port), 1);
             synchronized (this) {
@@ -219,8 +219,8 @@ final class LightLink implements Closeable {
                  InetAddress local) throws IOException {
         checkNetwork(target);
         checkNetwork(local);
-        byte[] pass = PeerLink.pinBytes(pin);
-        PeerLink.PinnedServer trust = new PeerLink.PinnedServer(fingerprint);
+        byte[] pass = LightTls.pinBytes(pin);
+        LightTls.PinnedServer trust = new LightTls.PinnedServer(fingerprint);
         Socket raw = new Socket();
         synchronized (this) {
             expect("idle");
@@ -236,7 +236,7 @@ final class LightLink implements Closeable {
             raw.setSoTimeout(SETUP_MS);
             SSLSocket socket = (SSLSocket) context.getSocketFactory()
                     .createSocket(raw, target.getHostAddress(), port, true);
-            socket.setEnabledProtocols(PeerLink.protocols(socket.getSupportedProtocols()));
+            socket.setEnabledProtocols(LightTls.protocols(socket.getSupportedProtocols()));
             socket.startHandshake();
             DataOutputStream out = new DataOutputStream(socket.getOutputStream());
             out.writeInt(MAGIC);

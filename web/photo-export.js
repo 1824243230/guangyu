@@ -77,8 +77,13 @@
 
   function open(photos) {
     if (active || !photos.length) return;
-    const album = !!native?.album();
     const total = photos.length;
+    // Android saves RAW originals through the document picker so their
+    // extensions survive on devices whose photo library lacks a RAW MIME map.
+    const raw = native ? photos.filter(photo => GYRaw.is(photo)).length : 0;
+    const gallery = !!native?.album();
+    const album = gallery && raw < total;
+    const mixed = album && raw > 0;
     const dialog = document.createElement('dialog');
     dialog.className = 'photo-export';
     dialog.setAttribute('aria-labelledby','pe-title');
@@ -136,9 +141,10 @@
         button('done','完成');
         button('retry',reason ? '重试未保存项' : '继续保存',true).focus();
       } else {
-        heading('check',summary,album ? '系统相册 · Guangyu' : native ? '已保存到所选位置' : '请查看浏览器下载记录');
+        heading('check',summary,mixed ? 'RAW 原片 · ' + raw + ' 张' : album ? '系统相册 · Guangyu' : native ? '已保存到所选位置' : '请查看浏览器下载记录');
         $('.pe-photo').hidden = true;
-        info.textContent = album ? '可在系统相册的 Guangyu 相簿或文件管理器的 Pictures/Guangyu 文件夹中查看。' :
+        info.textContent = mixed ? 'RAW 原片已保存到所选位置，其他照片在系统相册的 Guangyu 相簿。' :
+          album ? '可在系统相册的 Guangyu 相簿或文件管理器的 Pictures/Guangyu 文件夹中查看。' :
           native ? '光屿内的原图已保留。' : '若浏览器拦截了多文件下载，请允许下载或逐张保存。';
         button('done','完成',true).focus();
       }
@@ -154,11 +160,11 @@
       meter.hidden = false;
       controls.textContent = '';
       button('cancel','完成当前照片后停止').focus();
-      info.textContent = album ? '正在写入 Pictures/Guangyu，请保持光屿打开。' :
-        native ? '请在系统窗口选择保存位置。' : '正在请求浏览器下载原图。';
       let failure = '';
       for (const [i,photo] of queue.entries()) {
         heading('download',native ? '正在保存原图' : '正在下载原图','第 ' + (i+1) + ' / ' + queue.length + ' 张');
+        info.textContent = !native ? '正在请求浏览器下载原图。' : gallery && !GYRaw.is(photo) ?
+          '正在写入 Pictures/Guangyu，请保持光屿打开。' : '请在系统窗口选择保存位置。';
         preview(photo, '原始文件 · 不重新压缩');
         let cancelled = false;
         try {
@@ -179,9 +185,10 @@
       }
       finish(failure);
     }
-    const title = album ? '保存到系统相册' : native ? '保存原图到本机' : '下载原图';
+    const title = album && !mixed ? '保存到系统相册' : native ? '保存原图到本机' : '下载原图';
     heading('download',title, total + ' 张照片 · 原始画质');
-    preview(photos[0], album ? 'Pictures/Guangyu' : native ? '逐张选择保存位置' : '浏览器下载');
+    preview(photos[0], mixed ? 'RAW 逐张选择位置，其他存入系统相册' : raw ? 'RAW 原片逐张选择保存位置' :
+      album ? 'Pictures/Guangyu' : native ? '逐张选择保存位置' : '浏览器下载');
     info.textContent = '保存的副本会保留原文件中的拍摄信息，可能包含位置。副本不受光屿应用锁保护。';
     button('cancel','取消');
     button('confirm',native ? '保存原图' : '下载原图',true);

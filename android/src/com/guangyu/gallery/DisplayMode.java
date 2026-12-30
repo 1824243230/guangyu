@@ -13,15 +13,20 @@ import android.webkit.JavascriptInterface;
 public final class DisplayMode {
     private final Activity host;
     private int oldUi;
-    private boolean active;
+    private boolean active, destroyed;
     DisplayMode(Activity host) {
         this.host = host;
+    }
+
+    void destroy() {
+        if (active) setShowcase(false, false, false);
+        destroyed = true;
     }
 
     @JavascriptInterface
     public void setShowcase(boolean enabled, boolean keepAwake, boolean secure) {
         host.runOnUiThread(() -> {
-            if (host.isDestroyed() || host.isFinishing()) return;
+            if (destroyed || host.isDestroyed() || host.isFinishing()) return;
             Window window = host.getWindow();
             int awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
             int privacy = WindowManager.LayoutParams.FLAG_SECURE;

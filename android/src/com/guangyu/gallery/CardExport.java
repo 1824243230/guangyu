@@ -25,7 +25,7 @@ public final class CardExport {
     private static final String KEY = "pendingCard";
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private final Activity activity;
-    private final WebView gallery;
+    private WebView gallery;
     private final File directory;
     private boolean restored;
     private boolean busy;
@@ -53,7 +53,13 @@ public final class CardExport {
     }
 
     private boolean trustedPage() {
-        return !activity.isFinishing() && !activity.isDestroyed() && LocalAssets.HOME.equals(gallery.getUrl());
+        return gallery != null && !activity.isFinishing() && !activity.isDestroyed()
+                && LocalAssets.HOME.equals(gallery.getUrl());
+    }
+
+    void destroy() {
+        // A pending Android picker can still finish the previously staged PNG.
+        gallery = null;
     }
 
     @JavascriptInterface

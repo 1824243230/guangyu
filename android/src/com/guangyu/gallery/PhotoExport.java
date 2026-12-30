@@ -13,6 +13,7 @@ import android.widget.Toast;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Base64;
@@ -66,17 +67,26 @@ public final class PhotoExport {
             if ("begin".equals(op)) {
                 if (draft != null) throw new IOException();
                 JSONObject info = new JSONObject(args);
-                draft = new PhotoDraft(host.getCacheDir(), info.getLong("size"), 9007199254740991L);
+                draft = new PhotoDraft(host.getCacheDir(), info.getLong("size"));
                 sourceName = info.optString("name", "");
             } else if ("append".equals(op) && draft != null) {
                 String data = new JSONObject(args).getString("data");
                 if (data.length() > 262144) throw new IOException();
                 draft.write(Base64.getDecoder().decode(data));
             } else if ("finish".equals(op) && draft != null) {
+                FileDescriptor image = draft.check();
+                String rawMime = draft.rawMime(sourceName);
+                if (rawMime != null) {
+                    // Some MediaStore versions replace unknown image suffixes. A document
+                    // preserves the original camera extension, even on older Android versions.
+                    String name = fileName(sourceName, sourceName.substring(sourceName.lastIndexOf('.') + 1));
+                    host.runOnUiThread(() -> choose(token, id, name, rawMime));
+                    return;
+                }
                 // Ignore the supplied MIME type. Validate the received file before publishing any row.
                 BitmapFactory.Options bounds = new BitmapFactory.Options();
                 bounds.inJustDecodeBounds = true;
-                BitmapFactory.decodeFileDescriptor(draft.check(), null, bounds);
+                BitmapFactory.decodeFileDescriptor(image, null, bounds);
                 String mime = bounds.outMimeType;
                 String name = displayName(sourceName, mime);
                 if (name == null || bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -109,6 +119,10 @@ public final class PhotoExport {
         if ("image/heif".equals(mime) || "image/heic".equals(mime)) ext = "heic";
         if ("image/avif".equals(mime)) ext = "avif";
         if (ext == null || !ext.matches("[a-zA-Z0-9]+")) return null;
+        return fileName(suggested, ext);
+    }
+
+    private static String fileName(String suggested, String ext) {
         String base = suggested.substring(Math.max(suggested.lastIndexOf('/'), suggested.lastIndexOf('\\')) + 1);
         int dot = base.lastIndexOf('.');
         if (dot > 0) base = base.substring(0, dot);
@@ -118,7 +132,7 @@ public final class PhotoExport {
         return base + "." + ext;
     }
 
-    // Android 8/9 use a system-granted document instead of a storage permission.
+    // Use a system-granted document for RAW and for all originals on Android 8/9.
     private void choose(int token, int id, String name, String mime) {
         if (token != generation || destroyed) return;
         if (!trusted()) {

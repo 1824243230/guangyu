@@ -6,10 +6,8 @@ import java.io.RandomAccessFile;
 
 /** The editor emits a plain canvas JPEG. Camera originals may have other formats or trailers. */
 final class JpegDraft extends PhotoDraft {
-    static final long LIMIT = 32L * 1024 * 1024;
-
     JpegDraft(File directory, long length) throws IOException {
-        super(directory, length, LIMIT);
+        super(directory, length);
     }
 
     @Override void validate(RandomAccessFile data) throws IOException {

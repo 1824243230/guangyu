@@ -124,6 +124,24 @@ test('Viewer loads local images, navigates, zooms, and releases originals on clo
     viewer.back();
     resolveOriginal(new Blob(['late']));
   });
+  // A large RAW job must not block the next image or leave the old preview visible.
+  await page.evaluate(() => {
+    window.GYRaw = {is:source=>source.name==='photo.NEF' || source.type==='image/x-nikon-nef'};
+    options.photos[1].name = 'photo.NEF';
+    options.photos[1].thumb = options.photos[0].src;
+    library.full = async () => new Blob(['NEF'],{type:'image/x-nikon-nef'});
+    library.preview = (_,signal) => new Promise((resolve,reject)=>{
+      window.previewSignal = signal;
+      signal.onabort = ()=>reject(new DOMException('Cancelled','AbortError'));
+    });
+    viewer.open({...options,index:1});
+  });
+  await page.waitForFunction(()=>!!window.previewSignal);
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.evaluate(()=>previewSignal.aborted),true);
+  assert.equal(await text('name'),'夏日.jpg');
+  assert.equal(await text('note'),'');
+  await page.evaluate(()=>viewer.back());
   assert.equal(await page.$('.viewer-shell'), null);
   assert.deepEqual(errors, []);
 });

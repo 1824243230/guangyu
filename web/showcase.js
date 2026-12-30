@@ -84,7 +84,7 @@
     const input = name => form.elements.namedItem(name);
     let pin = '', sharing = false, running = false, playing = true, ready = false;
     let index = -1, frame = 0, currentURL = null, awake = null, wakePending = false;
-    let auto, ui, notice, gesture, unlocking = null;
+    let auto, ui, notice, gesture, decoding, unlocking = null;
 
     function feedback(text) {
       clearTimeout(notice);
@@ -121,6 +121,8 @@
     }
     async function step(delta) {
       const id = ++frame;
+      decoding?.abort();
+      decoding = null;
       index = (index + delta + list.length) % list.length;
       const photo = list[index];
       ready = false;
@@ -132,8 +134,12 @@
       try {
         if (photo.src) slide.src = photo.src;
         else {
-          const blob = await library.full(photo.id);
+          const original = await library.full(photo.id);
           if (frame !== id) return;
+          if (window.AbortController && GYRaw.is(original)) decoding = new AbortController();
+          const blob = await library.preview(original, decoding?.signal);
+          if (frame !== id) return;
+          decoding = null;
           url = URL.createObjectURL(blob);
           slide.src = url;
         }
@@ -199,6 +205,7 @@
       const active = running;
       running = false;
       frame++;
+      decoding?.abort();
       pin = '';
       if (active) display();
       clearTimeout(auto);

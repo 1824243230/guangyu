@@ -24,6 +24,12 @@ dist/preview/*
 !dist/preview/phone-creative.png
 !dist/preview/tablet-creative.png
 !dist/preview/phone-darkroom.png
+!dist/preview/portrait-presets.jpg
+!dist/preview/phone-portraits.png
+!dist/preview/tablet-grade.png
+!dist/preview/phone-bubble.png
+!dist/preview/tablet-bubble.png
+!dist/preview/bubble-example.jpg
 !dist/preview/tablet-darkroom.png
 !dist/preview/tablet-curves.png
 !dist/preview/phone-lut.png

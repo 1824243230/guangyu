@@ -1,7 +1,11 @@
 package com.guangyu.gallery;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.KeyStore;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -51,15 +55,36 @@ public final class LightLinkTest {
         return pending;
     }
 
+    private static KeyStore temporaryIdentity(String password) throws Exception {
+        Path dir = Files.createTempDirectory("guangyu-test-key-");
+        Path testKey = dir.resolve("lamp.p12");
+        try {
+            File keytool = new File(System.getProperty("java.home"), "bin/keytool");
+            Process process = new ProcessBuilder(keytool.getPath(), "-genkeypair", "-keystore",
+                    testKey.toString(), "-storetype", "PKCS12", "-storepass", password,
+                    "-alias", "lamp", "-keyalg", "EC", "-keysize", "256", "-validity", "2",
+                    "-dname", "CN=Guangyu Test").redirectErrorStream(true).start();
+            if (process.waitFor() != 0) throw new IOException("Could not create the temporary test key");
+            KeyStore keys = KeyStore.getInstance("PKCS12");
+            try (InputStream in = Files.newInputStream(testKey)) {
+                keys.load(in, password.toCharArray());
+            }
+            return keys;
+        } finally {
+            Files.deleteIfExists(testKey);
+            Files.delete(dir);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         if (!LightLinkTest.class.desiredAssertionStatus()) throw new AssertionError("Run with -ea");
         String pass = UUID.randomUUID().toString();
-        KeyStore key = PeerLinkTest.temporaryIdentity(pass);
+        KeyStore key = temporaryIdentity(pass);
         KeyManagerFactory factory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         factory.init(key, pass.toCharArray());
         context = SSLContext.getInstance("TLS");
         context.init(factory.getKeyManagers(), null, null);
-        fingerprint = PeerLink.fingerprint((java.security.cert.X509Certificate) key.getCertificate("receiver"));
+        fingerprint = LightTls.fingerprint((java.security.cert.X509Certificate) key.getCertificate("lamp"));
         try (LightLink lamp = endpoint()) {
             int port = lamp.listen(LOCAL, 0, context, PIN, LOCAL::equals);
             String wrong = (fingerprint.startsWith("A") ? "B" : "A") + fingerprint.substring(1);

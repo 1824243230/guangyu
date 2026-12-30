@@ -136,7 +136,7 @@
       occupied: () => pointers.size > 0 || !!tap || scale > 1 };
   }
 
-  function open({photos, index = 0, isLiked, toggleLike, onClose, onLive, onEdit}) {
+  function open({photos, index = 0, isLiked, toggleLike, onClose, onEdit}) {
     if (!photos.length) return false;
     back();
     // Liking a photo can change the underlying favorites list while it is open.
@@ -173,8 +173,8 @@
     const stage = get('stage');
     const heart = get('heart');
     const zoom = get('zoom');
-    let image, originalUrl;
-    const { reset, cancel, toggleZoom, occupied } = gestures(stage, {
+    let image, originalUrl, decoding;
+    const { reset, cancel, toggleZoom } = gestures(stage, {
       onSwipe: step,
       onTap: () => dialog.classList.toggle('viewer-immersive'),
       dimensions: () => photos[index],
@@ -188,6 +188,8 @@
 
     function release() {
       cancel();
+      decoding?.abort();
+      decoding = null;
       if (image) {
         image.onload = image.onerror = null;
         image.removeAttribute('src');
@@ -223,7 +225,7 @@
       get('count').textContent = (index + 1) + ' / ' + photos.length;
       get('name').textContent = photo.name;
       get('size').textContent = photo.width && photo.height ? photo.width + ' × ' + photo.height + ' px' : '';
-      get('note').textContent = '';
+      get('note').textContent = window.GYRaw?.is(photo) ? '正在解码 RAW…' : '';
       get('prev').disabled = index === 0;
       get('next').disabled = index === photos.length - 1;
       setLiked(isLiked(photo.id));
@@ -247,9 +249,15 @@
 
     async function loadOriginal(photo, target) {
       try {
-        const blob = await window.library.full(photo.id);
+        let blob = await window.library.full(photo.id);
         // A new image element is created on every navigation, even for the same id.
         if (target !== image) return;
+        if (window.GYRaw?.is(blob)) {
+          if (window.AbortController) decoding = new AbortController();
+          blob = await library.preview(blob, decoding?.signal);
+          if (target !== image) return;
+          decoding = null;
+        }
         originalUrl = URL.createObjectURL(blob);
         target.onerror = () => {
           target.onerror = null;
@@ -295,17 +303,6 @@
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', reset);
     render(clamp(index, 0, photos.length - 1));
-    // Follow new shots only at the end of the roll. Never interrupt a zoom or a swipe.
-    onLive?.(photo => {
-      if (closeCurrent !== close) return;
-      const follow = index === photos.length - 1 && !occupied() && !window.develop?.isOpen() && !window.photoExport?.isOpen();
-      photos.push(photo);
-      if (follow) render(photos.length - 1);
-      else {
-        get('count').textContent = (index + 1) + ' / ' + photos.length;
-        get('next').disabled = false;
-      }
-    });
     return true;
   }
 

@@ -1,6 +1,5 @@
 package com.guangyu.gallery;
 
-import android.app.Activity;
 import android.content.pm.ActivityInfo;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -28,7 +27,7 @@ import java.util.concurrent.Executors;
 
 /** Foreground-only window controls and a separate, opt-in light channel. */
 public final class LightRoom {
-    private final Activity host;
+    private final MainActivity host;
     private final WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -60,7 +59,7 @@ public final class LightRoom {
         }
     };
 
-    LightRoom(Activity host, WebView web) {
+    LightRoom(MainActivity host, WebView web) {
         this.host = host;
         this.web = web;
         battery = host.getSystemService(BatteryManager.class);
@@ -76,8 +75,8 @@ public final class LightRoom {
     }
 
     synchronized void destroy() {
-        foreground(false);
         destroyed = true;
+        foreground(false);
         io.shutdownNow();
         ui.removeCallbacksAndMessages(null);
     }
@@ -107,6 +106,10 @@ public final class LightRoom {
             data.put("battery", sample.battery).put("charging", sample.charging).put("thermal", sample.thermal);
         } catch (org.json.JSONException ignored) {}
         return data;
+    }
+
+    @JavascriptInterface public void finishScan() {
+        ui.post(() -> { if (!destroyed) host.clearScan(); });
     }
 
     @JavascriptInterface public String device() { return info(sample()).toString(); }

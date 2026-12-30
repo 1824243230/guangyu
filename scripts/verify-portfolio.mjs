@@ -78,23 +78,7 @@ async function examine({page,click,back,wait,shot}) {
   assert.ok(!await page.$eval('.show-shell',el=>el.innerText.includes('仅本人')));
   await back();
   await back();
-  await click('[data-action=ideas]');
-  await wait('[data-st=pose]');
-  await shot('ideas');
-  await click('[data-st=group][data-key=guides]');
-  assert.equal(await page.$$eval('.st-study',els=>els.length),60);
-  await shot('guides');
-  const phone=await page.evaluate(()=>innerWidth<720);
-  await click('[data-st=pose][data-key='+(phone?'pose-scmask':'pose-scheart')+']');
-  await wait('.st-pose .st-guide-art');
-  await shot('pose');
-  await back();
-  for (const action of ['favorite','done']) {
-    const control='[data-st='+action+'][data-key=pose-scmask]';
-    if (phone) await click(control);
-    await wait(control+'[aria-pressed=true]');
-  }
-  await click('[data-st=tab][data-key=jobs]');
+  await click('[data-action=jobs]');
   await wait('.st-job');
   await shot('jobs');
   assert.match(await page.$eval('.st-job',el=>el.innerText),/DSC_1240/);
@@ -107,10 +91,6 @@ async function examine({page,click,back,wait,shot}) {
 try {
   const phone=await device(393,852);
   const {page,click,fill,back,wait}=phone;
-  await click('[data-action=remote]');
-  await wait('#camera-model');
-  await page.select('#camera-model','nikon');
-  await back();
   await click('[data-action=theme]');
   await click('[data-scene-choice=snow]');
   await click('.open-card');
@@ -129,12 +109,18 @@ try {
   await wait('[data-action=manage]');
   await click('.open-photo');
   await click('.viewer-edit');
+  await click('[data-tool=recipe]');
+  await click('[data-look="10"]');
+  await click('[data-tool=black]');
   await click('[data-do=suggest]');
   await click('[data-do=recipe]');
   await fill('#dv-name','灯光人像');
   await click('[data-do=store]');
   const recipes=await page.evaluate(()=>localStorage['gy:recipes']);
   assert.equal(JSON.parse(recipes)[0].values.glow,55);
+  assert.equal(JSON.parse(recipes)[0].values.skinProtect,76);
+  assert.equal(JSON.parse(recipes)[0].values.shadeHue,238);
+  assert.deepEqual(JSON.parse(recipes)[0].values.blueCurve,[4,32,54,77,100]);
   await back();
   await back();
   await click('[data-action=manage]');
@@ -201,7 +187,6 @@ try {
   assert.equal(check.caption,'四月的光，停在伞沿');
   assert.equal(check.name,'晴野');
   assert.equal(check.scene,'snow');
-  assert.equal(await tablet.page.evaluate(()=>JSON.parse(localStorage['gy:cameraModel'])),'nikon');
   assert.equal(await tablet.page.evaluate(()=>localStorage['gy:recipes']),recipes);
   assert.equal(await tablet.page.evaluate(()=>localStorage['gy:lights']),lights);
   await tablet.back();

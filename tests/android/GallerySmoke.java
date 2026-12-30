@@ -8,8 +8,10 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
@@ -27,8 +29,10 @@ import android.webkit.WebView;
 import org.json.JSONArray;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -48,11 +52,13 @@ public final class GallerySmoke extends Instrumentation {
     private WebView web;
     private String step;
     private String saved;
+    private boolean noWebView;
     private final StringBuilder report = new StringBuilder();
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         saved = args == null ? null : args.getString("reopen");
+        noWebView = args != null && "true".equals(args.getString("noWebView"));
         start();
     }
 
@@ -77,8 +83,12 @@ public final class GallerySmoke extends Instrumentation {
     }
 
     private void expect(String label, String script) throws Exception {
+        expect(label, script, 18000);
+    }
+
+    private void expect(String label, String script, int timeout) throws Exception {
         step = label;
-        long deadline = SystemClock.uptimeMillis()+18000;
+        long deadline = SystemClock.uptimeMillis()+timeout;
         do {
             if ("true".equals(evaluate("Boolean("+script+")"))) {
                 report.append(label).append(" OK\n");
@@ -86,7 +96,9 @@ public final class GallerySmoke extends Instrumentation {
             }
             SystemClock.sleep(150);
         } while (SystemClock.uptimeMillis()<deadline);
-        throw new AssertionError("Failed "+label+" "+evaluate("[innerWidth,innerHeight,document.readyState,document.hasFocus(),!!document.querySelector('.hero h1')]"));
+        throw new AssertionError("Failed "+label+" "+evaluate("[innerWidth,innerHeight,document.readyState,document.hasFocus(),"+
+                "document.querySelector('#form-error')?.textContent,document.querySelector('#pe-info')?.textContent,"+
+                "document.querySelector('.dv-tip')?.textContent,window.dngError]"));
     }
 
     private void click(String selector) throws Exception {
@@ -184,6 +196,110 @@ public final class GallerySmoke extends Instrumentation {
         expect("draft after Android picker cancel","document.querySelector('#sheet[open] #albumTitle')?.value==='漫展试拍'");
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
         expect("dismiss draft normally","!document.querySelector('#sheet[open]') && document.querySelector('.hero')");
+    }
+
+    // Private pending rows stand in for three user-picked documents. Only this
+    // test runner supplies the picker results. No hooks are added to the app.
+    private Uri testDocument(ContentResolver resolver, String name, String type) {
+        ContentValues fields = new ContentValues();
+        fields.put(Media.DISPLAY_NAME, name);
+        fields.put(Media.MIME_TYPE, type);
+        fields.put(Media.IS_PENDING, 1);
+        Uri row = resolver.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), fields);
+        if (row == null) throw new AssertionError("Could not create test document");
+        return row;
+    }
+
+    private void rawRoundTrip(Activity app) throws Exception {
+        if (Build.VERSION.SDK_INT < 29) return;
+        step = "DNG fixture";
+        ContentResolver resolver = app.getContentResolver();
+        String mime = "image/x-adobe-dng";
+        Uri[] rows = new Uri[3];
+        ActivityMonitor monitor = new ActivityMonitor() {
+            @Override public ActivityResult onStartActivity(Intent intent) {
+                if (Intent.ACTION_OPEN_DOCUMENT.equals(intent.getAction()) && "*/*".equals(intent.getType())
+                        && intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)) {
+                    return new ActivityResult(Activity.RESULT_OK, new Intent().setData(rows[0]));
+                }
+                if (Intent.ACTION_CREATE_DOCUMENT.equals(intent.getAction())) {
+                    String name = intent.getStringExtra(Intent.EXTRA_TITLE);
+                    if (mime.equals(intent.getType()) && name != null && name.toLowerCase(java.util.Locale.ROOT).endsWith(".dng"))
+                        return new ActivityResult(Activity.RESULT_OK, new Intent().setData(rows[1]));
+                    if ("image/jpeg".equals(intent.getType()))
+                        return new ActivityResult(Activity.RESULT_OK, new Intent().setData(rows[2]));
+                }
+                return null;
+            }
+        };
+        try {
+            rows[0] = testDocument(resolver,"Guangyu-input.DNG",mime);
+            rows[1] = testDocument(resolver,"Guangyu-output.DNG",mime);
+            rows[2] = testDocument(resolver,"Guangyu-output.jpg","image/jpeg");
+            try (InputStream input = getContext().getAssets().open("test.dng");
+                 OutputStream output = resolver.openOutputStream(rows[0],"wt")) {
+                byte[] buf = new byte[65536];
+                for (int n; (n=input.read(buf)) >= 0;) output.write(buf,0,n);
+            }
+            addMonitor(monitor);
+            click("[data-action=import]");
+            tap("#upload-preview");
+            expect("Android RAW picker","document.querySelector('#upload-preview .raw-file')?.textContent==='DNG'");
+            // Keep this test collection separate from the visible portfolio.
+            evaluate("void (async()=>{const file=document.querySelector('#files').files[0];window.handleAndroidBack();"+
+                    "window.dngAlbum=await library.save({title:'DNG',date:'2026-01-01',category:'test',tags:[]},[file]);"+
+                    "photoExport.open(dngAlbum.photos)})().catch(error=>window.dngError=error.message)");
+            expect("LibRaw DNG without embedded JPEG","window.dngAlbum?.photos[0].width===4100 && "+
+                    "dngAlbum.photos[0].height===2160 && document.querySelector('[data-export=confirm]')");
+            click("[data-export=confirm]");
+            expect("DNG original document saved","document.querySelector('dialog.photo-export[data-saved=\"1\"] [data-export=done]')",45000);
+            try (InputStream source = resolver.openInputStream(rows[0]);
+                 DataInputStream copy = new DataInputStream(resolver.openInputStream(rows[1]))) {
+                byte[] a = new byte[65536], b = new byte[65536];
+                for (int n; (n=source.read(a)) >= 0;) {
+                    copy.readFully(b,0,n);
+                    if (!Arrays.equals(a,b)) throw new AssertionError("DNG bytes changed");
+                }
+                if (copy.read()!=-1) throw new AssertionError("DNG trailer changed");
+            }
+            report.append("DNG original bytes OK\n");
+            click("[data-export=done]");
+            evaluate("develop.open({photos:dngAlbum.photos,source:dngAlbum,date:dngAlbum.date})");
+            expect("DNG editor","document.querySelector('.dv-shell [data-do=save]:enabled')");
+            tap("[data-tool=recipe]");
+            expect("Eight portrait styles plus four themes","document.querySelectorAll('[data-look]').length===12");
+            tap("[data-look=\"9\"]");
+            expect("DNG portrait preset","document.querySelector('[data-field=portraitAmount]')?.value==='100' && "+
+                    "document.querySelector('.dv-shell [data-do=save]:enabled')");
+            tap("[data-tool=color]");
+            tap("[data-color=grade]");
+            expect("Three grading wheels","document.querySelectorAll('[data-wheel]').length===3 && "+
+                    "document.querySelector('[data-field=shadeSat]')?.value==='49'");
+            tap("[data-scope=expand]");
+            expect("Preview histogram","document.querySelector('.dv-scope-body canvas')?.clientWidth>0");
+            tap("[data-scope=highlight]");
+            expect("Clipping overlay","document.querySelector('.dv-clipping')?.width===document.querySelector('.dv-edited').width");
+            tap("[data-zone=light]");
+            expect("Highlight wheel","document.querySelector('[data-field=lightSat]')?.value==='36'");
+            expect("DNG preview rendered","document.querySelector('.dv-shell [data-do=save]:enabled')");
+            click("[data-do=save]");
+            click("[data-do=file]");
+            expect("DNG to JPEG export","document.querySelector('.dv-tip')?.textContent.includes('JPEG 已保存')",45000);
+            BitmapFactory.Options info = new BitmapFactory.Options();
+            info.inJustDecodeBounds = true;
+            try (InputStream input = resolver.openInputStream(rows[2])) {
+                BitmapFactory.decodeStream(input,null,info);
+            }
+            if (!"image/jpeg".equals(info.outMimeType) || info.outWidth!=4100 || info.outHeight!=2160)
+                throw new AssertionError("DNG export dimensions "+info.outWidth+" x "+info.outHeight);
+            report.append("Original-resolution DNG to 4100 x 2160 JPEG OK\n");
+            click("[data-do=back]");
+            evaluate("void library.remove(dngAlbum.id).then(()=>{delete window.dngAlbum})");
+            expect("DNG test collection removed","!window.dngAlbum && document.querySelector('.hero')");
+        } finally {
+            removeMonitor(monitor);
+            for (Uri row : rows) if (row!=null) resolver.delete(row,null,null);
+        }
     }
 
     private void lightRoom(Activity app) throws Exception {
@@ -359,6 +475,31 @@ public final class GallerySmoke extends Instrumentation {
         report.append("MediaStore test copy cleanup OK\n");
     }
 
+    private void bubbleFilter() throws Exception {
+        String ready = "document.querySelector('.dv-shell [data-do=save]:enabled')";
+        // Count changed pixels in the preview itself, excluding the temporary placement marker.
+        // A single tap at the centre must leave the rest of the photo untouched.
+        String changes = "(()=>{const a=document.querySelector('.dv-original'),b=document.querySelector('.dv-edited');"+
+                "const w=a.width,h=a.height;if(b.width!==w || b.height!==h)return -1;"+
+                "const read=c=>c.getContext('2d').getImageData(0,0,w,h).data;"+
+                "const src=read(a),dst=read(b),limit=Math.max(w,h)*.15;let count=0;"+
+                "for(let i=0;i<src.length;i+=4){"+
+                "if(src[i]===dst[i] && src[i+1]===dst[i+1] && src[i+2]===dst[i+2])continue;"+
+                "if(Math.abs(i/4%w-w/2)>limit || Math.abs(Math.floor(i/4/w)-h/2)>limit)return -1;"+
+                "count++}return count})()";
+        tap("[data-tool=bubble]");
+        expect("bubble bokeh controls","document.querySelector('[data-field=bubbleBright]') && "+
+                "document.querySelector('[data-field=bubble]')?.value==='0'");
+        tap(".dv-photo");
+        expect("bubble bokeh placed",ready+" && document.querySelector('.dv-panel [data-do=auto]') && "+
+                "document.querySelector('[data-field=bubble]').value>0");
+        expect("bubble bokeh local pixel change",changes+">100");
+        click(".dv-panel [data-do=section]");
+        expect("bubble bokeh reset",ready+" && document.querySelector('[data-field=bubbleBright]') && "+
+                "document.querySelector('[data-field=bubble]').value==='0' && "+changes+"===0");
+        click("[data-tool=black]");
+    }
+
     private void creativeFilter() throws Exception {
         // Let the existing black mist adjustment finish so only the G'MIC step can change these pixels.
         String ready = "document.querySelector('.dv-shell [data-do=save]:enabled')";
@@ -384,13 +525,68 @@ public final class GallerySmoke extends Instrumentation {
         }
     }
 
+    // Exercise renderer loss only in the disposable emulator. A new WebView
+    // must reach the offline library again without terminating the host.
+    private void recoverRenderer(Activity app) throws Exception {
+        if (Build.VERSION.SDK_INT<29) return;
+        step="renderer termination";
+        ActivityMonitor monitor=addMonitor("com.guangyu.gallery.MainActivity",null,false);
+        try {
+            FutureTask<Boolean> terminate=new FutureTask<>(()->web.getWebViewRenderProcess()!=null
+                    && web.getWebViewRenderProcess().terminate());
+            runOnMainSync(terminate);
+            if (!terminate.get()) throw new AssertionError("No separate renderer");
+            step="native recovery screen";
+            long deadline=SystemClock.uptimeMillis()+15000;
+            boolean[] clicked={false};
+            while (!clicked[0] && SystemClock.uptimeMillis()<deadline) {
+                SystemClock.sleep(150);
+                runOnMainSync(()->{
+                    View root=app.getWindow().getDecorView();
+                    View retry=root.findViewWithTag("restart-gallery");
+                    if (retry!=null && find(root)==null) clicked[0]=retry.performClick();
+                });
+            }
+            if (!clicked[0]) throw new AssertionError("Missing recovery action");
+            Activity restarted=monitor.waitForActivityWithTimeout(15000);
+            if (restarted==null || restarted==app) throw new AssertionError("Activity did not restart");
+            runOnMainSync(()->web=find(restarted.getWindow().getDecorView()));
+            if (web==null) throw new AssertionError("No replacement WebView");
+            expect("renderer recovery","document.querySelector('.hero h1') && window.GuangyuPhotos && window.GuangyuJpeg");
+            if (saved!=null) {
+                evaluate("void library.full('"+saved+"').then(createImageBitmap.bind(window)).then(img=>{"+
+                    "window.recoveredOriginal=img.width>0 && img.height>0;img.close()})");
+                expect("original after renderer recovery","window.recoveredOriginal");
+            }
+        } finally {
+            removeMonitor(monitor);
+        }
+    }
+
     private void runChecks() throws Exception {
         step = "launch";
+        // Process-local fault injection. Android re-enables the sole system
+        // provider on some images. Never change the device's installed apps.
+        if (noWebView) {
+            if (Build.VERSION.SDK_INT<28) throw new AssertionError("Requires Android 9");
+            WebView.disableWebView();
+        }
         Intent launch = new Intent(Intent.ACTION_MAIN)
             .setClassName("com.guangyu.gallery","com.guangyu.gallery.MainActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Activity app = startActivitySync(launch);
         runOnMainSync(()->web=find(app.getWindow().getDecorView()));
+        if (noWebView) {
+            step="WebView unavailable recovery";
+            FutureTask<Boolean> retry=new FutureTask<>(()->{
+                View button=app.getWindow().getDecorView().findViewWithTag("restart-gallery");
+                return web==null && button!=null && button.isEnabled() && button.isShown();
+            });
+            runOnMainSync(retry);
+            if (!retry.get()) throw new AssertionError("Expected native recovery action");
+            report.append("WebView unavailable recovery screen OK\n");
+            return;
+        }
         if (web==null) throw new AssertionError("Missing WebView");
         expect("home","document.querySelector('.hero h1')");
         report.append("CSS size ").append(evaluate("[innerWidth,innerHeight]")).append("\n");
@@ -418,10 +614,13 @@ public final class GallerySmoke extends Instrumentation {
                 click("[data-select-photo="+saved+"]");
                 exportOriginal(app,java.util.Base64.getDecoder().decode(jpeg),false);
             }
+            recoverRenderer(app);
             return;
         }
-        expect("offline Android bridges","window.GuangyuJpeg && window.GuangyuWireless && window.GuangyuBackup");
+        expect("offline Android bridges","window.GuangyuJpeg && window.GuangyuBackup && " +
+                "typeof window.GuangyuLight?.finishScan === 'function' && !window.GuangyuWireless");
         cancelPicker();
+        rawRoundTrip(app);
         lightRoom(app);
         lightLoopback(app);
         tap(".avatar");
@@ -458,6 +657,7 @@ public final class GallerySmoke extends Instrumentation {
         exportOriginal(app,bytes(app.getAssets().open("assets/photos/p1-1.webp")),true);
         click(".viewer-edit");
         expect("editor","document.querySelector('.dv-shell [data-do=save]:enabled')");
+        bubbleFilter();
         click("[data-do=suggest]");
         creativeFilter();
         click("[data-do=save]");

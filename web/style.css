@@ -182,6 +182,10 @@ h2 { font-size: clamp(21px,1.75vw,32px); font-weight: 750; line-height: 1.4; }
   width: 37px; height: 37px; backdrop-filter: blur(7px);
 }
 .photo-card .like[aria-pressed="true"] { background-color: #ffeff4; }
+.raw-badge {
+  position: absolute; top: 10px; left: 10px; padding: 3px 6px; border-radius: 5px;
+  color: #fff; background: #111827ad; font: 700 11px/1.2 Arial,sans-serif; letter-spacing: .06em;
+}
 .pills {
   display: flex; align-items: center; gap: 7px; overflow-x: auto; scrollbar-width: none;
   padding: 3px; margin: -3px; max-width: calc(100% + 6px);
@@ -289,7 +293,11 @@ fieldset[hidden] { display: none; }
 .upload:focus-within, .capture:focus-within { outline: 2px solid var(--blue); }
 .upload small { margin-top: 9px; color: var(--secondary); font-weight: 400; }
 #upload-preview { display: flex; align-items: center; gap: 8px; }
-#upload-preview img { width: min(11vw,54px); height: min(11vw,54px); border-radius: 8px; }
+#upload-preview img, .raw-file { width: min(11vw,54px); height: min(11vw,54px); border-radius: 8px; }
+.raw-file {
+  display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line);
+  font: 700 12px/1 Arial,sans-serif;
+}
 #submit { width: 100%; min-height: 47px; }
 #submit.red { background: #e9445f; box-shadow: none; }
 #form-error:not(:empty) { padding-bottom: 10px; font-size: 14px; overflow-wrap: anywhere; }

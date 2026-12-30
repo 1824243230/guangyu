@@ -1,0 +1,41 @@
+.dv-scopes {
+  margin:4px 0 10px;padding:0 4px;border-radius:11px;
+  background:#10151e;border:1px solid var(--dv-line);font-size:12px
+}
+.dv-scope-row {display:flex;align-items:center;gap:2px;flex-wrap:wrap}
+.dv-scopes button {min-height:38px;gap:4px;padding:0 5px;white-space:nowrap;font-size:12px}
+.dv-scopes [data-scope=expand] {margin-right:auto;gap:6px;font-size:13px}
+.dv-scopes [data-scope=expand] svg {color:var(--dv-sub)}
+.dv-scopes [data-scope=expand] i {
+  width:6px;height:6px;border:solid var(--dv-sub);border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)
+}
+.dv-scopes [aria-expanded=true] i {transform:translateY(2px) rotate(225deg)}
+.dv-scopes [data-scope=shadow] {--marker:#80acff;--tint:#192e51}
+.dv-scopes [data-scope=highlight] {--marker:#ff9091;--tint:#43212b}
+.dv-scopes :is([data-scope=highlight],[data-scope=shadow]) {color:var(--dv-sub)}
+.dv-scopes :is([data-scope=highlight],[data-scope=shadow]) i {
+  width:0;height:0;border-inline:4px solid transparent;border-bottom:7px solid var(--marker)
+}
+.dv-scopes [data-scope=shadow] i {transform:rotate(180deg)}
+.dv-scopes :is([data-scope=highlight],[data-scope=shadow]) span {color:var(--dv-ink)}
+.dv-scopes :is([data-scope=highlight],[data-scope=shadow])[aria-pressed=true] {
+  color:var(--marker);background:var(--tint);box-shadow:inset 0 0 0 1px var(--marker)
+}
+.dv-scope-body {padding:1px 5px 5px}
+.dv-scope-body canvas {
+  display:block;width:100%;height:clamp(58px,10vh,94px);border-bottom:1px solid #64748b;
+  background-color:#0b0f17;
+  background-image:linear-gradient(90deg,#324052 1px,transparent 1px),linear-gradient(#283345 1px,transparent 1px);
+  background-size:25% 50%
+}
+.dv-scope-body .dv-scope-row {padding-top:5px}
+.dv-scope-body small {min-width:90px;flex:1;color:var(--dv-sub);font-size:11px;line-height:1.5;text-wrap:balance}
+.dv-scope-body button {min-width:42px}
+.dv-scope-body button[aria-pressed=true] {background:var(--dv-fill)}
+.dv-photo .dv-clipping {pointer-events:none}
+.dv-photo.dv-hold .dv-clipping {display:none}
+.dv-photo.dv-split .dv-clipping {clip-path:inset(0 0 0 var(--divider))}
+@media(max-width:359px) {
+  .dv-scopes button {padding:0 3px;gap:3px}
+  .dv-scopes [data-scope=expand] svg {display:none}
+}

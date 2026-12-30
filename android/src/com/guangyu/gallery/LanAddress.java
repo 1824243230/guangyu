@@ -81,7 +81,7 @@ final class LanAddress {
             if (item.ip.equals(target)) throw new IOException("请输入另一台设备的 IP");
             if (item.contains(target) && (best == null || item.prefix > best.prefix)) best = item;
         }
-        if (best == null) throw new IOException("请连接同一 Wi-Fi 或热点，并核对接收端 IP");
+        if (best == null) throw new IOException("请连接同一 Wi-Fi 或热点，并核对补光端 IP");
         return best.ip;
     }
 }

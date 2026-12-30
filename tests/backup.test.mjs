@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { crc32 } from 'node:zlib';
 import { setTimeout as sleep } from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
+import { makeDng } from './raw-fixture.mjs';
 
 const executablePath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH
   || globSync(join(homedir(), '.cache/puppeteer/chrome/*/chrome-linux64/chrome')).sort().pop();
@@ -41,12 +42,25 @@ async function setup(t) {
     if (url.pathname === '/') return req.respond({contentType:'text/html;charset=utf-8',body:`<!DOCTYPE html>
       <meta name="viewport" content="width=device-width,initial-scale=1">
       <link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="backup.css">
-      <script src="icons.js"></script><script src="library.js"></script><script src="backup.js"></script>
+      <script src="icons.js"></script><script src="raw.js"></script><script src="library.js"></script><script src="backup.js"></script>
       <input type="file" id="photo">`});
-    return req.respond({contentType:url.pathname.endsWith('.css') ? 'text/css' : 'application/javascript',
-      body:await readFile(join(web,url.pathname))});
+    const body = await readFile(join(web,url.pathname)).catch(()=>null);
+    if (!body) errors.push('Missing asset ' + url.pathname);
+    return req.respond({status:body ? 200 : 404,
+      contentType:url.pathname.endsWith('.css') ? 'text/css' : 'application/javascript', body:body || ''});
   });
   await page.evaluateOnNewDocument(() => {
+    window.writeLibrary = (stores, mutate) => new Promise((resolve,reject) => {
+      const request = indexedDB.open('guangyu-library');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction(stores,'readwrite');
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        mutate(name => tx.objectStore(name));
+      };
+    });
     window.studioStore = records => new Promise((resolve,reject) => {
       const request = indexedDB.open('gy-studio',1);
       request.onupgradeneeded = () => request.result.createObjectStore('items',{keyPath:'id'});
@@ -88,8 +102,7 @@ async function setup(t) {
     const trashed = a.photos[0].id;
     await library.recycle(a.id, [trashed], [trashed]);
     const person = 'person-'+'a'.repeat(32);
-    await studioStore([{type:'person',id:person,name:'阿月'}, {id:'image-'+person,blob:file},
-      {type:'flags',id:'idea-state',done:[],favorites:['pick-1']}]);
+    await studioStore([{type:'person',id:person,name:'阿月'}, {id:'image-'+person,blob:file}]);
     const canvas = document.createElement('canvas');
     const src = canvas.toDataURL('image/webp');
     const prefs = {profile:{name:'夏日',intro:'海边',samples:true}, scene:'snow',layout:'magazine',power:false,
@@ -210,6 +223,112 @@ test('Missing originals in albums and trash are identified without hiding intact
   await page.waitForSelector('[data-backup=confirm]');
 });
 
+test('Missing thumbnails leave the recovery and duplicate checks usable without exporting a broken archive', async t => {
+  const page = await setup(t);
+  const archive = await exportArchive(page);
+  await page.evaluate(async () => {
+    backup.back();
+    await writeLibrary(['albums','trash'], store => {
+      for (const name of ['albums','trash']) {
+        const rows = store(name);
+        const get = rows.getAll();
+        get.onsuccess = () => {
+          const value = get.result[0];
+          delete (value.album || value).photos[0].thumb;
+          rows.put(value);
+        };
+      }
+    });
+    GuangyuBackup.chunks = [];
+    backup.open();
+  });
+  await page.waitForSelector('dialog.backup-shell:not([aria-busy])');
+  assert.ok(await page.$('[data-backup=import]:enabled'));
+  assert.match(await page.$eval('.bk-overview',el=>el.textContent),/缩略图缺失 2 张/);
+  await page.click('[data-backup=export]');
+  await status(page,'未导出备份');
+  assert.deepEqual(await page.evaluate(()=>GuangyuBackup.chunks),[]);
+  await page.click('[data-backup=duplicates]');
+  await page.waitForSelector('.bk-group');
+  assert.equal(await page.$$eval('.bk-photo',rows=>rows.length),2);
+  await page.click('[data-backup=back]');
+  await select(page,archive);
+  await page.waitForSelector('[data-backup=confirm]');
+});
+
+test('Nonempty but undecodable originals are detected before a backup is written', async t => {
+  const page = await setup(t);
+  const archive = await exportArchive(page);
+  await page.evaluate(async () => {
+    backup.back();
+    const id = (await library.load())[0].photos[0].id;
+    await writeLibrary('originals', store => {
+      store('originals').put(new Blob(['not a valid image'],{type:'image/jpeg'}),id);
+    });
+    GuangyuBackup.chunks = [];
+    backup.open();
+  });
+  await page.waitForSelector('[data-backup=export]:enabled');
+  await page.click('[data-backup=export]');
+  await page.waitForSelector('dialog.backup-shell:not([aria-busy])');
+  assert.match(await page.$eval('.bk-status',el=>el.textContent),/p1-1\.webp.*损坏.*未导出备份/);
+  assert.deepEqual(await page.evaluate(()=>GuangyuBackup.chunks),[]);
+  await select(page,archive);
+  await page.waitForSelector('[data-backup=confirm]');
+});
+
+test('A damaged local album cannot block recovery from a previously verified archive', async t => {
+  const page = await setup(t);
+  const archive = await exportArchive(page);
+  await page.evaluate(async () => {
+    backup.back();
+    await writeLibrary('albums', store => store('albums').put({id:'album-bad',photos:null}));
+    backup.open();
+  });
+  await page.waitForSelector('dialog.backup-shell:not([aria-busy])');
+  assert.ok(await page.$('[data-backup=import]:enabled'));
+  assert.equal(await page.$('[data-backup=export]:enabled'),null);
+  assert.equal(await page.$('[data-backup=duplicates]:enabled'),null);
+  await select(page,archive);
+  await Promise.all([page.waitForNavigation(),page.click('[data-backup=confirm]')]);
+  assert.equal(await page.evaluate(async ()=>(await library.load()).length),2);
+});
+
+test('RAW originals with missing provider MIME survive a backup round trip, including their dimensions', async t => {
+  const page = await setup(t);
+  page.setDefaultTimeout(15000);
+  const dng = makeDng(640,480);
+  const id = await page.evaluate(async bytes => {
+    backup.back();
+    const file = new File([Uint8Array.from(atob(bytes), c=>c.charCodeAt(0))], '微光.DNG');
+    const album = await library.save({title:'夜景',category:'漫展',date:'2026-12-30',tags:[]},[file]);
+    backup.open();
+    return album.id;
+  },dng.toString('base64'));
+  await page.waitForSelector('[data-backup=export]:enabled');
+  const archive = await exportArchive(page);
+  await page.evaluate(id=>library.remove(id), id);
+  const mismatch = modify(archive, data=>{ data.albums.find(a=>a.id===id).photos[0].name = '照片.jpg'; });
+  await select(page,mismatch);
+  assert.equal(await page.$('[data-backup=confirm]'),null);
+  await select(page,archive);
+  await page.waitForSelector('[data-backup=confirm]');
+  await Promise.all([page.waitForNavigation(),page.click('[data-backup=confirm]')]);
+  const result = await page.evaluate(async id=>{
+    const photo = (await library.load()).find(a=>a.id===id).photos[0];
+    const source = await library.full(photo.id);
+    const reader = new FileReader();
+    const data = await new Promise(resolve=>{
+      reader.onload = ()=>resolve(reader.result.split(',')[1]);
+      reader.readAsDataURL(source);
+    });
+    return {name:photo.name, width:photo.width, height:photo.height, format:GYRaw.extension(source), data};
+  },id);
+  assert.ok(Buffer.from(result.data,'base64').equals(dng));
+  delete result.data;
+  assert.deepEqual(result,{name:'微光.DNG', width:640, height:480, format:'dng'});
+});
+
 test('round trip restores original bytes, trash, studio and settings only after confirmation, retaining the device lock', async t => {
   const page = await setup(t);
   const file = await exportArchive(page);
@@ -249,6 +368,34 @@ test('round trip restores original bytes, trash, studio and settings only after 
     lock:'"destination"',card:'upload',person:'阿月',bytes:bytes.length,other:'keep',power:'false'});
 });
 
+test('Older archives with camera preferences and studio references still restore and export', async t => {
+  const page = await setup(t);
+  const archive = modify(await exportArchive(page),data=>{
+    data.prefs['gy:cameraModel'] = '"nikon"';
+    data.albums[0].title = '旧相册';
+    data.albums[0].photos[0].receivedHash = 'b'.repeat(64);
+    const id = 'idea-'+'c'.repeat(32);
+    data.studio.push({id,type:'idea',title:'参考'}, {id:'idea-state',type:'flags',favorites:[id],done:[]});
+    data.studio.find(item=>item.id.startsWith('image-')).id = 'image-'+id;
+    data.studio.find(item=>item.type==='person').name = '旧联系人';
+  });
+  await select(page,archive);
+  await page.waitForSelector('[data-backup=confirm]');
+  const review = await page.$eval('.bk-review',el=>el.innerText);
+  assert.match(review,/工作台资料\s*1 条/);
+  assert.match(review,/旧版参考图\s*1 条/);
+  await Promise.all([page.waitForNavigation(),page.click('[data-backup=confirm]')]);
+  const saved = await page.evaluate(async ()=>{
+    const album = (await library.load()).find(a=>a.title==='旧相册');
+    const person = (await studioStore()).find(item=>item.type==='person');
+    return [(await library.full(album.photos[0].id)).size,person.name];
+  });
+  assert.deepEqual(saved,[(await readFile(source)).length,'旧联系人']);
+  await page.evaluate(()=>backup.open());
+  await page.waitForSelector('[data-backup=export]:enabled');
+  await exportArchive(page);
+});
+
 test('malformed payloads and checksummed hostile manifests cannot reach the replacement step', async t => {
   const page = await setup(t);
   const archive = await exportArchive(page);
@@ -256,6 +403,9 @@ test('malformed payloads and checksummed hostile manifests cannot reach the repl
   damaged[damaged.length - 1] ^= 1;
   for (const file of [damaged,archive.subarray(0,20),
     modify(archive, data => { data.albums[0].id = 'album-"><img src=x>'; }),
+    modify(archive, data => { data.albums[0].photos[0].name = 'wrong.NEF'; }),
+    modify(archive, data => { data.albums[0].photos[0].type = 'image/x-adobe-dng'; }),
+    modify(archive, data => { data.created = Number.MAX_SAFE_INTEGER; }),
     modify(archive, data => { data.prefs['gy:guard'] = '"overwrite"'; }),
     modify(archive, data => { data.prefs['gy:card'] = '{"name":"A","mode":"auto","avatar":"https://invalid"}'; }),
     modify(archive, data => { data.trash[0].sequence = data.trash[0].deletedAt - 1; }),

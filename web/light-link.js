@@ -317,7 +317,7 @@
         if (token===generation) alert(error.message);
       } finally {
         if (token===generation) $('.ll-controller').disabled=false;
-        window.GuangyuWireless?.finishScan?.();
+        window.GuangyuLight?.finishScan?.();
       }
     }
     function connect() {

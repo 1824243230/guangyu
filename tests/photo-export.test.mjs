@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {globSync} from 'node:fs';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {homedir,tmpdir} from 'node:os';
 import {basename,extname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -8,13 +8,15 @@ import {after,before,test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import puppeteer from 'puppeteer-core';
 import sharp from 'sharp';
+import {makeDng} from './raw-fixture.mjs';
 
 const executablePath = process.env.CHROME_PATH || process.env.PUPPETEER_EXECUTABLE_PATH
   || globSync(join(homedir(),'.cache/puppeteer/chrome/*/chrome-linux64/chrome')).sort().pop();
 const web = fileURLToPath(new URL('../web/',import.meta.url));
 const origin = 'https://appassets.androidplatform.net';
 const types = {'.html':'text/html','.js':'application/javascript','.css':'text/css',
-  '.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.jpg':'image/jpeg'};
+  '.svg':'image/svg+xml','.png':'image/png','.webp':'image/webp','.woff2':'font/woff2','.jpg':'image/jpeg',
+  '.DNG':'image/x-adobe-dng'};
 const example = join(web,'assets/photos/p1-1.webp');
 const large = join(web,'assets/photos/p1-2.webp');
 let browser,dir,jpeg;
@@ -151,6 +153,32 @@ test('Viewer saves the current original in chunks and returns to the same photo 
   assert.equal(await page.$eval('.viewer-name',e=>e.textContent),basename(large));
   await back();
   assert.equal(await page.$$eval('.open-photo',els=>els.length),2);
+});
+
+test('Mixed RAW and JPEG imports show a decoded preview and export the untouched original bytes',async t=>{
+  const {page,click,action,upload,batch,result,originals}=await open(t);
+  page.setDefaultTimeout(15000);
+  const raw = join(dir,'烟花夜.DNG');
+  await writeFile(raw,makeDng(2048,1536));
+  await upload(raw,jpeg);
+  assert.equal(await page.$$eval('.raw-badge',badges=>badges.length),1);
+  await click('.open-photo');
+  await page.waitForFunction(()=>document.querySelector('.viewer-image')?.naturalWidth > 680);
+  assert.match(await page.$eval('.viewer-size',node=>node.textContent),/2048 × 1536/);
+  await click('.viewer-back');
+  await batch();
+  assert.match(await page.$eval('.pe-photo span',el=>el.textContent),/RAW/);
+  await action('confirm');
+  await result(2);
+  await originals(raw,jpeg);
+  assert.match(await page.$eval('#pe-info',el=>el.textContent),/所选位置.*系统相册/);
+  await action('done');
+  await assert.rejects(page.evaluate(async () => {
+    const album = (await library.load())[0];
+    const valid = await library.full(album.photos[1].id);
+    await library.save(album,[new File([valid],'copy.jpg'),new File(['bad'],'bad.nef')]);
+  }),/bad\.nef/);
+  assert.equal(await page.evaluate(async ()=>(await library.load())[0].photos.length),2);
 });
 
 test('Entire bundled album exports original WebP files offline',async t=>{

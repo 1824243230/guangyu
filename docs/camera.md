@@ -1,6 +1,8 @@
 # 光屿 1.7.6 相机连接指南
 
-[安装包](../dist/Guangyu.apk) · [相机页面](../dist/preview/tablet-remote.png) · [尼康接收设置](../dist/preview/tablet-nikon.png) · [平板模拟取景](../dist/preview/tablet-viewfinder.png) · [手机模拟取景](../dist/preview/phone-viewfinder.png)
+> 此页仅供 1.7.6 及更早版本参考。1.8.0 已移除相机遥控和无线传图，升级前请先将接收箱中的照片入库。参见[升级说明](../README.md#从上一版升级)。
+
+[相机页面](../dist/preview/tablet-remote.png) · [尼康接收设置](../dist/preview/tablet-nikon.png) · [平板模拟取景](../dist/preview/tablet-viewfinder.png) · [手机模拟取景](../dist/preview/phone-viewfinder.png)
 
 适用于尼康 Z50II（Z50 二代）和索尼 α7 V（ILCE-7M5）。可从首页点「遥控拍摄」，或从「无线传图」选择「相机传图」「遥控拍摄」。设置里也有「相机与无线传图」。请先选对相机型号。**光屿直连尼康的功能仍在实验阶段，尚未在实体 Z50II 上确认。**
 

@@ -1,6 +1,8 @@
 # 光屿 1.7.6 无线传图
 
-[安装包](../dist/Guangyu.apk) · [相机设置示例](../dist/preview/tablet-camera.png) · [接收配对页](../dist/preview/tablet-pair.png) · [手机选图](../dist/preview/phone-send.png)
+> 此页仅供 1.7.6 及更早版本参考。1.8.0 已移除相机遥控和无线传图，升级前请先将接收箱中的照片入库。参见[升级说明](../README.md#从上一版升级)。
+
+[相机设置示例](../dist/preview/tablet-camera.png) · [接收配对页](../dist/preview/tablet-pair.png) · [手机选图](../dist/preview/phone-send.png)
 
 预览图中的地址、密码、指纹和二维码均为测试数据。请使用自己设备当前显示的值。旧版可直接覆盖安装，先卸载会丢失本机资料。
 

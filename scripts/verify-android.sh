@@ -12,9 +12,11 @@ mkdir -p android/build
 scratch=$(mktemp -d "$PWD/android/build/smoke.XXXXXX")
 cleanup() { rm -rf -- "$scratch"; }
 trap cleanup EXIT
-mkdir "$scratch/classes"
+mkdir "$scratch/classes" "$scratch/assets"
+node --input-type=module -e 'import {writeFileSync} from "node:fs"; import {makeDng} from "./tests/raw-fixture.mjs";
+  writeFileSync(process.argv[1], makeDng(4100,2160))' "$scratch/assets/test.dng"
 javac --release 8 -encoding UTF-8 -classpath "$platform" -d "$scratch/classes" tests/android/GallerySmoke.java
-"$tools/aapt2" link --manifest tests/android/AndroidManifest.xml -I "$platform" -o "$scratch/test.apk"
+"$tools/aapt2" link --manifest tests/android/AndroidManifest.xml -I "$platform" -A "$scratch/assets" -0 dng -o "$scratch/test.apk"
 "$tools/d8" --release --min-api 26 --lib "$platform" --output "$scratch" "$scratch/classes/com/guangyu/smoke/"*.class
 zip -q -X -0 -j "$scratch/test.apk" "$scratch/classes.dex"
 "$tools/zipalign" 4 "$scratch/test.apk" "$scratch/aligned.apk"
@@ -56,13 +58,20 @@ fi
 avd shell input keyevent KEYCODE_WAKEUP
 avd shell wm dismiss-keyguard
 avd shell dumpsys webviewupdate | grep 'Current WebView package' || true
+if (( $(avd shell getprop ro.build.version.sdk | tr -d '\r') >= 28 )); then
+  # This test disables WebView only for one instrumentation process. The
+  # normal smoke checks below must launch in a fresh, working process.
+  timeout 60 adb -s "$serial" shell am instrument -w -e noWebView true com.guangyu.smoke/.GallerySmoke | tee "$scratch/unavailable"
+  grep -q 'WebView unavailable recovery screen OK' "$scratch/unavailable"
+  grep -q 'Guangyu smoke PASS' "$scratch/unavailable"
+fi
 for config in '1080x2340 440' '1200x1920 240'; do
   read -r pixels dpi <<< "$config"
   echo "Running Android smoke test at $pixels / $dpi dpi"
   avd shell wm size "$pixels"
   avd shell wm density "$dpi"
   sleep 2
-  timeout 120 adb -s "$serial" shell am instrument -w com.guangyu.smoke/.GallerySmoke | tee "$scratch/result"
+  timeout 180 adb -s "$serial" shell am instrument -w com.guangyu.smoke/.GallerySmoke | tee "$scratch/result"
   grep -q 'Guangyu smoke PASS' "$scratch/result"
   photo=$(tr -d '\r' < "$scratch/result" | sed -n 's/^PHOTO \(photo-[A-Za-z0-9-]*\)$/\1/p')
   [[ -n "$photo" ]]

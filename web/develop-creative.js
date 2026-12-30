@@ -42,43 +42,60 @@
 
   // Process at output resolution, bounding the planar float buffers independently
   // of the camera image size. Discard the halo after each pass to avoid a grid.
-  async function render(image, effect) {
+  async function render(image, effect, intensity) {
     const {width:w,height:h,data} = image;
     const edge = Math.max(w,h);
-    if (edge>3200 || !w || !h || data.length!==w*h*4) throw new Error('创意滤镜需要有效的照片尺寸');
-    const engine = await load();
+    if (!w || !h || data.length!==w*h*4) throw new Error('创意滤镜需要有效的照片尺寸');
     const block = effect.id==='pixel' ? Math.max(3,Math.floor((edge+60)/120)) : 1;
-    const step = Math.floor(640/block)*block;
-    const halo = block>1 || effect.id==='sepia' ? 0 : Math.ceil(Math.max(.48,edge/1080)*21);
-    const result = new Uint8ClampedArray(data.length);
+    // Pixelate pads the last partial cell before invoking the native filter.
+    // One full cell must fit in the 768 x 768 Wasm allocation.
+    if (block>768) throw new Error('照片尺寸超出像素滤镜范围，请选择较小的导出尺寸');
+    const engine = await load();
+    const halo = block>1 || effect.id==='sepia' ? 0 : Math.ceil(Math.min(12,Math.max(.48,edge/1080))*21);
+    const step = Math.max(1,Math.floor(Math.min(640,768-2*halo)/block))*block;
+    // For exports retain two tile rows. One is still needed as the source
+    // halo of the next row. At no point overwrite a pixel still to be sampled.
+    const rolling = edge>1180;
+    const result = new Uint8ClampedArray(rolling ? w*Math.min(h,step*2)*4 : data.length);
+    const offset = y => (rolling ? y%(2*step) : y)*w*4;
+    function blendRow(y) {
+      const end = Math.min(y+step,h)*w*4;
+      for (let p=y*w*4, i=offset(y);p<end;p+=4,i+=4) {
+        for (let c=0;c<3;c++) data[p+c]+=intensity*(result[i+c]-data[p+c]);
+      }
+    }
     const ptr = engine._malloc(768*768*4);
     if (!ptr) throw new Error('内存不足，请选择较小的导出尺寸');
     try {
-      for (let y=0;y<h;y+=step) for (let x=0;x<w;x+=step) {
-        const left = Math.max(0,x-halo), top = Math.max(0,y-halo);
-        const tw = Math.ceil((Math.min(w,x+step+halo)-left)/block)*block;
-        const th = Math.ceil((Math.min(h,y+step+halo)-top)/block)*block;
-        const copy = Math.min(w-left,tw);
-        const heap = engine.HEAPU8;
-        for (let j=0;j<th;j++) {
-          const start = (Math.min(h-1,top+j)*w+left)*4;
-          const dest = ptr+j*tw*4;
-          heap.set(data.subarray(start,start+copy*4),dest);
-          // Pixel art must have complete cells, including on the right/bottom.
-          for (let k=copy;k<tw;k++) heap.copyWithin(dest+k*4,dest+(copy-1)*4,dest+copy*4);
+      for (let y=0;y<h;y+=step) {
+        for (let x=0;x<w;x+=step) {
+          const left = Math.max(0,x-halo), top = Math.max(0,y-halo);
+          const tw = Math.ceil((Math.min(w,x+step+halo)-left)/block)*block;
+          const th = Math.ceil((Math.min(h,y+step+halo)-top)/block)*block;
+          const copy = Math.min(w-left,tw);
+          const heap = engine.HEAPU8;
+          for (let j=0;j<th;j++) {
+            const start = (Math.min(h-1,top+j)*w+left)*4;
+            const dest = ptr+j*tw*4;
+            heap.set(data.subarray(start,start+copy*4),dest);
+            // Pixel art must have complete cells, including on the right/bottom.
+            for (let k=copy;k<tw;k++) heap.copyWithin(dest+k*4,dest+(copy-1)*4,dest+copy*4);
+          }
+          const status = engine._creative(ptr,tw,th,effect.code,left,top,edge);
+          if (status) throw new Error('滤镜处理失败，请切换效果或选择较小尺寸');
+          const size = Math.min(step,w-x)*4;
+          for (let j=y;j<Math.min(y+step,h);j++) {
+            const pos = ptr+((j-top)*tw+x-left)*4;
+            // Native allocations can grow Wasm memory and replace the heap view.
+            result.set(engine.HEAPU8.subarray(pos,pos+size),offset(j)+x*4);
+          }
+          if (!worker) await new Promise(resolve=>setTimeout(resolve,0));
         }
-        const status = engine._creative(ptr,tw,th,effect.code,left,top,edge);
-        if (status) throw new Error('滤镜处理失败，请切换效果或选择较小尺寸');
-        const size = Math.min(step,w-x)*4;
-        for (let j=y;j<Math.min(y+step,h);j++) {
-          const pos = ptr+((j-top)*tw+x-left)*4;
-          // Native allocations can grow Wasm memory and replace the heap view.
-          result.set(engine.HEAPU8.subarray(pos,pos+size),(j*w+x)*4);
-        }
-        if (!worker) await new Promise(resolve=>setTimeout(resolve,0));
+        if (rolling && y>=step) blendRow(y-step);
+        if (rolling && y+step>=h) blendRow(y);
       }
     } finally { engine._free(ptr); }
-    return result;
+    return rolling ? null : result;
   }
 
   function same(a,b) {
@@ -106,7 +123,8 @@
       else {
         if (edge>1180) previews.clear();
         else previews.delete(slot);
-        filtered = await render(image,effect);
+        filtered = await render(image,effect,intensity/100);
+        if (!filtered) return image;
         if (edge<=1180) previews.set(slot,{id,width,original:data.slice(),filtered});
       }
       const amount = intensity/100;

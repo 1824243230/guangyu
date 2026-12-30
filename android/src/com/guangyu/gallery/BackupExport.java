@@ -20,20 +20,17 @@ import java.util.concurrent.Executors;
 /** One picker and one serial output stream per bridge, with a fixed type and callback. */
 public final class BackupExport {
     enum Kind {
-        BACKUP(4, "application/octet-stream", ".gybk", "备份", "backup", 9007199254740991L),
-        JPEG(6, "image/jpeg", ".jpg", "照片", "develop", JpegDraft.LIMIT);
+        BACKUP(4, "application/octet-stream", ".gybk", "备份", "backup"),
+        JPEG(6, "image/jpeg", ".jpg", "照片", "develop");
 
         final int request;
         final String mime, extension, label, callback;
-        final long limit;
-
-        Kind(int request, String mime, String extension, String label, String callback, long limit) {
+        Kind(int request, String mime, String extension, String label, String callback) {
             this.request = request;
             this.mime = mime;
             this.extension = extension;
             this.label = label;
             this.callback = callback;
-            this.limit = limit;
         }
     }
 
@@ -67,7 +64,7 @@ public final class BackupExport {
         host.runOnUiThread(() -> {
             if (!trusted() || state != State.IDLE) return;
             generation++;
-            if (bytes <= 16 || bytes > kind.limit) {
+            if (bytes <= 16 || bytes > PhotoDraft.MAX_SAFE_INTEGER) {
                 reply(generation, "error");
                 return;
             }
